@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
-import { useAccount, useConfig } from "wagmi";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { RPC_ENDPOINT, CURRENT_NETWORK } from "@/lib/solanaClient";
 import { usePathname, useSearchParams } from "next/navigation";
 import { 
   Terminal, 
@@ -34,7 +35,9 @@ function DebugConsoleInner() {
   
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { address, isConnected, chainId } = useAccount();
+  const { publicKey, connected } = useWallet();
+  const address = publicKey?.toBase58();
+  const isConnected = connected;
 
   // Show ONLY in local development mode
   const isDebugEnabled = process.env.NODE_ENV === "development";
@@ -139,10 +142,10 @@ function DebugConsoleInner() {
     const measureLatency = async () => {
       const start = Date.now();
       try {
-        const res = await fetch("https://rpc.testnet.arc.network", {
+        const res = await fetch(RPC_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
         });
         if (res.ok) {
           setRpcLatency(Date.now() - start);
@@ -167,7 +170,7 @@ function DebugConsoleInner() {
       web3: {
         isConnected,
         address,
-        chainId,
+        network: CURRENT_NETWORK,
         rpcLatency: rpcLatency ? `${rpcLatency}ms` : "checking...",
       },
       capturedLogs: logs
@@ -189,7 +192,7 @@ function DebugConsoleInner() {
     const text = JSON.stringify({
       viewport,
       pathname,
-      web3: { isConnected, address, chainId },
+      web3: { isConnected, address, network: CURRENT_NETWORK },
       logs: logs.map(l => `[${l.timestamp}] [${l.type.toUpperCase()}] ${l.message}`)
     }, null, 2);
     navigator.clipboard.writeText(text);
@@ -303,10 +306,10 @@ function DebugConsoleInner() {
                     <div className={rpcLatency === -1 ? "text-red-400" : "text-emerald-400"}>
                       {rpcLatency === null ? "Measuring..." : rpcLatency === -1 ? "Disconnected" : `${rpcLatency}ms`}
                     </div>
-                    <div>Active Chain:</div>
-                    <div className="text-foreground">{chainId ? `Arc Testnet (${chainId})` : "Disconnected"}</div>
+                    <div>Active Network:</div>
+                    <div className="text-foreground capitalize">{`Solana (${CURRENT_NETWORK})`}</div>
                     <div>RPC Node:</div>
-                    <div className="text-foreground text-[10px] break-all">https://rpc.testnet.arc.network</div>
+                    <div className="text-foreground text-[10px] break-all">{RPC_ENDPOINT}</div>
                   </div>
                 </div>
 

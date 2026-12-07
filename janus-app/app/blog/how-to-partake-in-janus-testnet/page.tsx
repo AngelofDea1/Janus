@@ -31,26 +31,26 @@ export default function BlogPost() {
 
           <div className="space-y-10 text-slate-600 dark:text-slate-300 leading-relaxed text-lg">
             <p>
-              Welcome to the Janus Protocol testnet! Janus is designed to bring delta-neutral, automated arbitrage yield to the masses using ERC-4626 standard vaults. In this guide, we'll walk you through exactly how to get testnet tokens, connect your wallet, and start compounding yields entirely risk-free.
+              Welcome to the Janus Protocol Devnet! Janus is designed to bring delta-neutral, automated arbitrage yield to Solana using non-custodial Anchor vaults. In this guide, we'll walk you through exactly how to get Devnet tokens, connect your Solana wallet, and start compounding yields entirely risk-free.
             </p>
 
             {/* Step 1 */}
             <section>
-              <h2 className="text-2xl font-bold font-heading text-foreground mb-4">Step 1: Set Up Your Wallet for Arc Testnet</h2>
+              <h2 className="text-2xl font-bold font-heading text-foreground mb-4">Step 1: Set Up Your Wallet for Solana Devnet</h2>
               <p className="mb-4">
-                Before you can interact with Janus, you need an EVM-compatible wallet (like MetaMask or Rabby) connected to the Arc Testnet.
+                Before you can interact with Janus, you need a Solana wallet (like Phantom, Solflare, or Backpack) switched to <strong>Solana Devnet</strong>.
               </p>
               <ul className="list-disc list-inside space-y-2 mb-6 ml-2 text-base text-slate-500">
-                <li><strong>Network Name:</strong> Arc Testnet</li>
-                <li><strong>RPC URL:</strong> https://rpc.testnet.arc.network</li>
-                <li><strong>Chain ID:</strong> 5042002</li>
-                <li><strong>Currency Symbol:</strong> ETH</li>
+                <li><strong>Network:</strong> Solana Devnet</li>
+                <li><strong>RPC URL:</strong> https://api.devnet.solana.com</li>
+                <li><strong>Gas Token:</strong> Native SOL</li>
+                <li><strong>Vault Program:</strong> CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq</li>
               </ul>
               
               <div className="w-full rounded-2xl overflow-hidden border border-borderLine mb-2 shadow-sm">
                 <Image
                   src="/blog/step1-add-network.png"
-                  alt="MetaMask Add Arc Testnet prompt"
+                  alt="Solana wallet switched to Devnet"
                   width={1280}
                   height={720}
                   className="w-full h-auto"
@@ -60,9 +60,9 @@ export default function BlogPost() {
 
             {/* Step 2 */}
             <section>
-              <h2 className="text-2xl font-bold font-heading text-foreground mb-4">Step 2: Claim Testnet USDC/EURC</h2>
+              <h2 className="text-2xl font-bold font-heading text-foreground mb-4">Step 2: Claim Devnet SOL &amp; Testnet USDC</h2>
               <p className="mb-4">
-                Janus vaults currently support USDC and EURC. Since we are on a testnet, you can mint these stablecoins for free using the official Circle Faucet.
+                Janus vaults currently support SPL-USDC and SPL-USDT on Solana Devnet. First grab a small amount of Devnet SOL for gas, then mint testnet USDC using the Circle Faucet (select Solana Devnet) or the in-app Devnet faucet.
               </p>
               <a 
                 href="https://faucet.circle.com/" 
@@ -70,7 +70,7 @@ export default function BlogPost() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 px-4 py-2 bg-accent/10 text-accent rounded-lg font-medium hover:bg-accent/20 transition-colors mb-6"
               >
-                Go to Circle Faucet <ExternalLink className="w-4 h-4" />
+                Go to Circle Faucet (Solana Devnet) <ExternalLink className="w-4 h-4" />
               </a>
               <p className="mb-4 text-base">
                 Simply paste your wallet address, select the network, and hit "Send Me Tokens". Wait a few seconds for the transaction to confirm.
@@ -79,7 +79,7 @@ export default function BlogPost() {
               <div className="w-full rounded-2xl overflow-hidden border border-borderLine mb-2 shadow-sm">
                 <Image
                   src="/blog/step2-faucet.png"
-                  alt="Circle Testnet Faucet showing USDC on Arc Testnet"
+                  alt="Circle Testnet Faucet showing USDC on Solana Devnet"
                   width={1280}
                   height={720}
                   className="w-full h-auto"
@@ -94,13 +94,13 @@ export default function BlogPost() {
                 Now that your wallet is funded, head over to the <Link href="/app" className="text-accent hover:underline">Janus Trade application</Link>. Click the "Connect Wallet" button in the top right corner.
               </p>
               <p className="mb-6">
-                Once connected, navigate to the vault of your choice (e.g., USDC Delta-Neutral Vault). Enter the amount you wish to deposit, and click the Deposit button. You will be prompted to approve the spending cap in your wallet, followed by the actual deposit transaction.
+                Once connected, navigate to the vault of your choice (e.g., USDC Delta-Neutral Vault). Enter the amount you wish to deposit, and click the Deposit button. You will be prompted to sign the Solana transaction in your wallet.
               </p>
 
               <div className="w-full rounded-2xl overflow-hidden border border-borderLine mb-2 shadow-sm">
                 <Image
                   src="/blog/step3-deposit.png"
-                  alt="MetaMask transaction request confirming a Janus deposit"
+                  alt="Solana wallet transaction request confirming a Janus deposit"
                   width={1280}
                   height={720}
                   className="w-full h-auto"
@@ -112,10 +112,10 @@ export default function BlogPost() {
             <section>
               <h2 className="text-2xl font-bold font-heading text-foreground mb-4">Step 4: Watch Your Yield Grow</h2>
               <p className="mb-4">
-                That's it! Once your stablecoins are in the vault, you will receive vault tokens (jUSDC/jEURC) representing your stake in the pool. 
+                That's it! Once your stablecoins are in the vault, you will receive vault share tokens (jUSDC/jUSDT) representing your stake in the pool. 
               </p>
               <p className="mb-4 text-base text-slate-500">
-                Behind the scenes, our automated keeper bots continuously scan major perpetual exchanges (Hyperliquid, KuCoin, MEXC, Binance, Bybit) for funding rate spreads. When a profitable spread is found, the protocol automatically executes a delta-neutral hedge to harvest the yield and compounds it directly back into your vault.
+                Behind the scenes, our automated keeper bots continuously scan Solana perpetual and spot venues (Drift, Jupiter Perps, Flash Trade, Zeta, Adrena, Mango, Raydium, Orca, Meteora) alongside CoinGecko derivatives benchmarks for funding rate spreads. When a profitable spread is found, the protocol executes a delta-neutral hedge on Solana Devnet and compounds the yield directly back into your vault.
               </p>
               <p className="mb-6">
                 You can monitor your growing balance in real-time by visiting the <Link href="/portfolio" className="text-accent hover:underline">Portfolio</Link> tab, or see the protocol's live trades on the <Link href="/ledger" className="text-accent hover:underline">Relayer Ledger</Link>.

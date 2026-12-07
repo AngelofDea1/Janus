@@ -1,0 +1,19 @@
+[toolchain]
+anchor_version = "0.32.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+janus_vault = "CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq"
+
+[programs.localnet]
+janus_vault = "CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "npx tsx tests/janus-vault.test.ts"

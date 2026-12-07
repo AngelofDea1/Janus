@@ -1,0 +1,25 @@
+{
+  "cluster": "devnet",
+  "programId": "CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq",
+  "config": "7vdzJd6N8AxUQVYpXEhbPcNmtmuYpaWWp9XXhm28ZfXx",
+  "admin": "89t4acyUQy5YBqr11jHUav7odtu3oKkX12qZNaH2WPhv",
+  "keeper": "B3Mv1vWVL14DvTb7FuCkqq38Lniq4CYpv6NpYgjcJtc2",
+  "assets": {
+    "USDC": {
+      "mint": "AzXayGrp97qvXVfHHNcx3BA5uu8NAfJhU9yxdJExxBDL",
+      "vault": "7W76agMQ2rusMdmsZRUwoRWDkJRMgzSmD5EjgyrPUG1a",
+      "shareMint": "DZfryDVqfau4XSt6owo83crTdY1Mcykqo1o4tniwZZ75",
+      "vaultTokens": "GkXi7BCP1EdX6jpidh8LR3kFqkoPKoe1ZN2h1MFuKaa3",
+      "insuranceTokens": "7a6wpH3jYSc8LHWj6x4uiuVSAXYvW1BWrp6oTnkjfopG",
+      "keeperTokenAccount": "2UgmzQeLg5BSSPFEtEn5jseN9SDLrFJJ9BEw7fy4xnqi"
+    },
+    "USDT": {
+      "mint": "EQV6N8gktchoumiKqWoRBwLFM2Jgidz3MRj6TP7JcvVS",
+      "vault": "6pWXLjQEUAmHctvuRbdqkLQgYu8hpDfa95FyJmjdbQB8",
+      "shareMint": "CLMjH2X4kwjGU5oXH7q4UU6NfiS4KcJoByG3GEj1xKK2",
+      "vaultTokens": "6pQHw6mMSDwRvhrwjFY4qTnX7LG34Q9s7nKt4etKBUoq",
+      "insuranceTokens": "E2waPdYa1RMk1wt6eDia4xwyH2JwjCWB9VGtKhifhBow",
+      "keeperTokenAccount": "BgAxXa1S5YWBM3QZK7ULw4xw9sDrguGZLsgH9TwACnZH"
+    }
+  }
+}

@@ -54,7 +54,7 @@ export default function GovernancePage() {
             <Lock className="w-16 h-16 text-slate-700 dark:text-slate-300 mb-6" />
             <h2 className="text-3xl font-heading font-bold text-foreground mb-4">Governance is Coming Soon</h2>
             <p className="text-slate-500 max-w-md">
-              Full decentralization and governance controls will be activated following the official launch on the Arc Mainnet.
+              Full decentralization and SPL governance controls will be activated following the official launch on the Solana Mainnet.
             </p>
           </div>
 

@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useReadContract } from "wagmi";
+import { useConnection } from "@solana/wallet-adapter-react";
 import { ArrowRight, Shield, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
-import { MULTISIG_ADDRESS, MULTISIG_ABI } from "@/lib/constants";
+import { configPda, getJanusProgram } from "@/lib/janusProgram";
+import { getExplorerUrl } from "@/lib/solanaClient";
 
 interface Proposal {
   id: number;
@@ -60,24 +61,26 @@ export default function GovernancePanel() {
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [dataSource, setDataSource] = useState<"onchain" | "demo">("onchain");
 
-  const { data: vaultPaused, isLoading: pausedLoading } = useReadContract({
-    address: MULTISIG_ADDRESS,
-    abi: MULTISIG_ABI,
-    functionName: "vaultPaused",
-  });
+  const { connection } = useConnection();
+  const [config, setConfig] = useState<{ admin: string; keeper: string; paused: boolean; feeBps: number } | null>(null);
 
-  const { data: proposalCount, isSuccess: countLoaded } = useReadContract({
-    address: MULTISIG_ADDRESS,
-    abi: MULTISIG_ABI,
-    functionName: "getProposalCount",
-  });
-
-  // If we got real proposal count from chain, mark data as on-chain
   useEffect(() => {
-    if (countLoaded && proposalCount !== undefined) {
-      setDataSource("onchain");
-    }
-  }, [countLoaded, proposalCount]);
+    let alive = true;
+    const load = async () => {
+      try {
+        const c = await getJanusProgram(connection).account.config.fetch(configPda());
+        if (alive) {
+          setConfig({ admin: c.admin.toBase58(), keeper: c.keeper.toBase58(), paused: c.paused, feeBps: c.insuranceFeeBps });
+          setDataSource("onchain");
+        }
+      } catch (e) {
+        console.warn("[janus] could not load config", e);
+      }
+    };
+    load();
+    const t = setInterval(load, 20_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [connection]);
 
   const handleConfirm = (id: number) => {
     setProposals((prev) =>
@@ -95,7 +98,6 @@ export default function GovernancePanel() {
     );
   };
 
-  const liveCount = proposalCount ? Number(proposalCount) : null;
 
   return (
     <div className="space-y-16">
@@ -111,6 +113,26 @@ export default function GovernancePanel() {
             </p>
           </div>
         </div>
+
+        {config && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
+            {[
+              { label: "Program Admin", value: `${config.admin.slice(0, 4)}...${config.admin.slice(-4)}`, href: getExplorerUrl(config.admin, "address") },
+              { label: "Keeper", value: `${config.keeper.slice(0, 4)}...${config.keeper.slice(-4)}`, href: getExplorerUrl(config.keeper, "address") },
+              { label: "Vault Status", value: config.paused ? "Paused" : "Active" },
+              { label: "Insurance Fee", value: `${(config.feeBps / 100).toFixed(1)}% of yield` },
+            ].map((item) => (
+              <div key={item.label}>
+                <span className="text-xs font-medium uppercase tracking-widest text-slate-500 block mb-2">{item.label}</span>
+                {item.href ? (
+                  <a href={item.href} target="_blank" rel="noreferrer" className="text-base font-mono text-foreground hover:underline">{item.value}</a>
+                ) : (
+                  <span className={`text-base font-medium ${item.label === "Vault Status" && config.paused ? "text-amber-500" : "text-foreground"}`}>{item.value}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="space-y-6">
           {proposals.map((proposal) => (

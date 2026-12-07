@@ -27,7 +27,7 @@ export default function PrivacyPage() {
             <section>
               <h2 className="text-2xl font-bold font-heading text-foreground mb-4">1. Information We Collect</h2>
               <p>
-                As a decentralized application (dApp) operating on the Arc Network blockchain, the Janus Protocol inherently operates transparently. We do not require you to create an account, nor do we directly collect personal data such as names, email addresses, or phone numbers.
+                As a decentralized application (dApp) operating on the Solana blockchain, the Janus Protocol inherently operates transparently. We do not require you to create an account, nor do we directly collect personal data such as names, email addresses, or phone numbers.
               </p>
             </section>
 

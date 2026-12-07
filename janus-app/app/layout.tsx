@@ -22,11 +22,11 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "Janus",
-  description: "Institutional-grade delta-neutral funding rate arbitrage on the Arc Network.",
+  description: "Institutional-grade delta-neutral funding rate & DEX arbitrage on Solana.",
   metadataBase: new URL("https://janushq.xyz"),
   openGraph: {
     title: "Janus",
-    description: "Institutional-grade delta-neutral funding rate arbitrage on the Arc Network.",
+    description: "Institutional-grade delta-neutral funding rate & DEX arbitrage on Solana.",
     url: "https://janushq.xyz",
     siteName: "Janus",
     images: [
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
         url: "/opengraph-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Janus Protocol - Delta-Neutral Arbitrage",
+        alt: "Janus Protocol - Solana Delta-Neutral Arbitrage",
       },
     ],
     locale: "en_US",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Janus",
-    description: "Institutional-grade delta-neutral funding rate arbitrage on the Arc Network.",
+    description: "Institutional-grade delta-neutral funding rate & DEX arbitrage on Solana.",
     images: ["/twitter-image.jpg"],
   },
   appleWebApp: {

@@ -1,41 +1,19 @@
 "use client";
 
 import React from "react";
-import { useReadContract } from "wagmi";
-import { formatUnits } from "viem";
 import { ArrowUpRight } from "lucide-react";
-import { INSURANCE_FUND_ADDRESS, INSURANCE_FUND_ABI } from "@/lib/constants";
+import { useJanusVault } from "@/hooks/useJanusVault";
+import { getExplorerUrl } from "@/lib/solanaClient";
 
 export default function InsuranceFundDisplay() {
- const { data: totalInsured } = useReadContract({
- address: INSURANCE_FUND_ADDRESS,
- abi: INSURANCE_FUND_ABI,
- functionName: "totalInsured",
- chainId: 5042002,
- query: { refetchInterval: 15000 },
- });
+ const usdc = useJanusVault("USDC");
+ const usdt = useJanusVault("USDT");
 
- const { data: totalClaimed } = useReadContract({
- address: INSURANCE_FUND_ADDRESS,
- abi: INSURANCE_FUND_ABI,
- functionName: "totalClaimed",
- chainId: 5042002,
- query: { refetchInterval: 15000 },
- });
+ // 5% of every keeper harvest is routed to each vault's insurance token account
+ const insuredAmount = usdc.totalInsurance + usdt.totalInsurance;
+ const claimedAmount = 0; // no claims instruction in the program yet
+ const availableAmount = insuredAmount - claimedAmount;
 
- const { data: availableBalance } = useReadContract({
- address: INSURANCE_FUND_ADDRESS,
- abi: INSURANCE_FUND_ABI,
- functionName: "getAvailableBalance",
- chainId: 5042002,
- query: { refetchInterval: 15000 },
- });
-
- // Calculate values directly from chain without placeholders
- const insuredAmount = totalInsured ? Number(formatUnits(totalInsured, 6)) : 0;
- const claimedAmount = totalClaimed ? Number(formatUnits(totalClaimed, 6)) : 0;
- const availableAmount = availableBalance ? Number(formatUnits(availableBalance, 6)) : 0;
- 
  // Calculate coverage ratio safely
  const coverageRatio = insuredAmount > 0 
  ? ((availableAmount / insuredAmount) * 100).toFixed(1) 
@@ -64,7 +42,7 @@ export default function InsuranceFundDisplay() {
  <span className="text-3xl font-heading font-medium text-foreground">
  {insuredAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
  </span>
- <span className="text-sm text-slate-500">USDC</span>
+ <span className="text-sm text-slate-500">USDC + USDT</span>
  </div>
  </div>
 
@@ -90,7 +68,7 @@ export default function InsuranceFundDisplay() {
  <span className="text-3xl font-heading font-medium text-foreground">
  {claimedAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
  </span>
- <span className="text-sm text-slate-500">USDC</span>
+ <span className="text-sm text-slate-500">USDC + USDT</span>
  </div>
  </div>
 
@@ -102,7 +80,7 @@ export default function InsuranceFundDisplay() {
  <span className="text-3xl font-heading font-medium text-foreground">
  {availableAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
  </span>
- <span className="text-sm text-slate-500">USDC</span>
+ <span className="text-sm text-slate-500">USDC + USDT</span>
  </div>
  </div>
  </div>
@@ -112,7 +90,7 @@ export default function InsuranceFundDisplay() {
  Capital Shield Fully Collateralized: Protecting deposits up to the $10,000,000 Beta cap limit. Users can submit claims to be reimbursed from this pool.
  </p>
  <a 
- href={`https://testnet.arcscan.app/address/${INSURANCE_FUND_ADDRESS}`}
+ href={getExplorerUrl(usdc.vaultAddress.toBase58(), "address")}
  target="_blank"
  rel="noreferrer"
  className="flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium text-foreground hover:text-slate-500 transition-colors"

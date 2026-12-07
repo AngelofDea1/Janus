@@ -4,8 +4,6 @@ import React, { useState, useEffect, useRef } from "react";
 import { ArrowRight, ShieldCheck, XCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronDown } from "lucide-react";
 import AssetLogo from "@/components/AssetLogo";
 import Link from "next/link";
-import { fetchGraphQL, GET_LATEST_ARBITRAGE_EXECUTIONS } from "@/lib/graphql";
-import { formatUnits } from "viem";
 
 interface ArbitrageExecution {
   id: string;
@@ -25,7 +23,7 @@ export default function LedgerPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<"ALL" | "USDC" | "EURC">("ALL");
+  const [selectedTab, setSelectedTab] = useState<"ALL" | "USDC" | "USDT">("ALL");
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on outside click
@@ -73,7 +71,7 @@ export default function LedgerPage() {
   const getAssetDisplayName = (asset: string) => {
     const upper = asset.toUpperCase();
     if (upper === 'USV') return 'USDC';
-    if (upper === 'ESV') return 'EURC';
+    if (upper === 'ESV' || upper === 'EURC') return 'USDT';
     return upper;
   };
 
@@ -98,8 +96,7 @@ export default function LedgerPage() {
 
   const tableRows = slicedExecutions.map((ex) => {
     const assetName = getAssetDisplayName(ex.asset);
-    const isEurc = assetName === "EURC";
-    const currencySymbol = isEurc ? "€" : "$";
+    const currencySymbol = "$";
     const formattedVolume = (parseFloat(ex.volume) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 });
 
     return {
@@ -125,7 +122,7 @@ export default function LedgerPage() {
             Relayer Ledger
           </h1>
           <p className="text-lg text-slate-500 dark:text-slate-400 font-medium max-w-2xl leading-relaxed">
-            Arbitrage execution logs, fetched directly from the Arc Testnet.
+            Arbitrage execution logs, fetched directly from Solana Devnet.
           </p>
         </div>
 

@@ -1,51 +1,27 @@
 "use client";
 
 import React from "react";
-import { useReadContract } from "wagmi";
-import { formatUnits } from "viem";
-import { VAULT_ADDRESS, VAULT_ABI } from "@/lib/constants";
+import { useJanusActivity, EVENT_LABELS, JanusEvent } from "@/hooks/useJanusActivity";
+import { getExplorerUrl } from "@/lib/solanaClient";
 
-// Sub-component securely encapsulating the `useReadContract` hook per row
-function AuditLogRow({ index }: { index: number }) {
- const { data: logData, isLoading } = useReadContract({
- address: VAULT_ADDRESS,
- abi: VAULT_ABI,
- functionName: "getAuditLog",
- args: [BigInt(index)],
- });
-
- if (isLoading) {
- return (
- <tr className="border-b border-borderLine animate-pulse">
- <td className="py-4 pr-4"><div className="h-4 bg-borderLine rounded w-16"></div></td>
- <td className="py-4 pr-4"><div className="h-4 bg-borderLine rounded w-48"></div></td>
- <td className="py-4 pr-4"><div className="h-4 bg-borderLine rounded w-32"></div></td>
- <td className="py-4 pr-4"><div className="h-4 bg-borderLine rounded w-24"></div></td>
- <td className="py-4 text-right"><div className="h-4 bg-borderLine rounded w-20 ml-auto"></div></td>
- </tr>
- );
- }
-
- if (!logData) return null;
-
- const [timestamp, action, actor, amount] = logData as [bigint, string, string, bigint];
- const date = new Date(Number(timestamp) * 1000);
- const amountDisplay = Number(formatUnits(amount, 6));
-
+function AuditLogRow({ ev }: { ev: JanusEvent }) {
+ const date = new Date(ev.blockTime * 1000);
  return (
  <tr className="hover:bg-slate-50/50 dark:hover:bg-slate-900/10 transition-colors border-b border-borderLine last:border-0">
  <td className="py-4 pr-4 text-sm font-medium text-foreground">
- LOG-{index}
+ <a href={getExplorerUrl(ev.signature)} target="_blank" rel="noreferrer" className="font-mono hover:underline">
+ {ev.signature.slice(0, 8)}
+ </a>
  </td>
  <td className="py-4 pr-4 text-sm text-slate-500">
- {action}
+ {EVENT_LABELS[ev.name] || ev.name}{ev.name === "AdminAction" && ev.data.action ? `: ${ev.data.action}` : ""}
  </td>
  <td className="py-4 pr-4 text-sm font-mono text-slate-500">
- {actor.slice(0, 6)}...{actor.slice(-4)}
+ {ev.actor ? `${ev.actor.slice(0, 4)}...${ev.actor.slice(-4)}` : "N/A"}
  </td>
  <td className="py-4 pr-4 text-sm text-foreground">
- {amountDisplay > 0 ? (
- <span>{amountDisplay.toLocaleString('en-US', { maximumFractionDigits: 2 })} <span className="text-xs text-slate-500">USDC</span></span>
+ {ev.amount > 0 ? (
+ <span>{ev.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} <span className="text-xs text-slate-500">{ev.asset ?? ""}</span></span>
  ) : (
  <span className="text-slate-400 text-xs italic">N/A</span>
  )}
@@ -58,18 +34,8 @@ function AuditLogRow({ index }: { index: number }) {
 }
 
 export default function AuditTrail() {
- const { data: auditLogCount } = useReadContract({
- address: VAULT_ADDRESS,
- abi: VAULT_ABI,
- functionName: "getAuditLogCount",
- });
-
- // Calculate the most recent up to 10 logs
- const count = Number(auditLogCount || 0);
- const logsToFetch = Math.min(count, 10);
- 
- // Create an array of indices counting backwards from the newest log
- const logIndices = Array.from({ length: logsToFetch }).map((_, i) => count - 1 - i);
+ const { events, loading } = useJanusActivity(20);
+ const latest = events.slice(0, 10);
 
  return (
  <div className="space-y-8">
@@ -89,7 +55,7 @@ export default function AuditTrail() {
  <table className="w-full text-left text-sm">
  <thead>
  <tr className="border-b border-borderLine text-xs font-medium uppercase tracking-widest text-slate-500">
- <th className="pb-3 pr-4">Log ID</th>
+ <th className="pb-3 pr-4">Tx</th>
  <th className="pb-3 pr-4">Action Event</th>
  <th className="pb-3 pr-4">Authorized Actor</th>
  <th className="pb-3 pr-4">Volume / Amount</th>
@@ -97,14 +63,14 @@ export default function AuditTrail() {
  </tr>
  </thead>
  <tbody>
- {logIndices.length > 0 ? (
- logIndices.map((index) => (
- <AuditLogRow key={index} index={index} />
+ {latest.length > 0 ? (
+ latest.map((ev, i) => (
+ <AuditLogRow key={`${ev.signature}-${i}`} ev={ev} />
  ))
  ) : (
  <tr>
  <td colSpan={5} className="py-8 text-center text-sm text-slate-500 italic">
- No verified on-chain audit logs available yet.
+ {loading ? "Loading on-chain activity..." : "No on-chain activity yet."}
  </td>
  </tr>
  )}

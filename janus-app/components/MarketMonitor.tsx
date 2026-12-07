@@ -54,10 +54,13 @@ export default function MarketMonitor() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="font-heading font-bold text-2xl text-foreground">Live Market Monitor</h3>
+            <h3 className="font-heading font-bold text-2xl text-foreground">Live Solana DEX Arbitrage</h3>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
+              Solana Devnet
+            </span>
           </div>
           <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-            Real-time funding arbitrage across Binance, Bybit, KuCoin, MEXC & Hyperliquid
+            Real-time perpetual & basis arbitrage across Solana DEXes (Drift, Jupiter, Flash Trade, Zeta, Adrena, Raydium, Orca)
           </p>
         </div>
         

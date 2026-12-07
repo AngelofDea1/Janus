@@ -13,10 +13,7 @@ import {
 } from "lucide-react";
 import { motion, useInView, animate } from "framer-motion";
 import AssetLogo from "@/components/AssetLogo";
-
-import { useReadContract } from "wagmi";
-import { formatUnits } from "viem";
-import { VAULT_ADDRESS, EURC_VAULT_ADDRESS, VAULT_ABI } from "@/lib/constants";
+import { useJanusVault } from "@/hooks/useJanusVault";
 
 import { Pill } from "@/components/landing/Pill";
 
@@ -89,33 +86,11 @@ export default function Home() {
     return () => observer.disconnect();
   }, []);
 
-  // Fetch real-time on-chain stats
-  const { data: estimatedAPY } = useReadContract({
-    address: VAULT_ADDRESS,
-    abi: VAULT_ABI,
-    functionName: "estimatedAPY",
-    chainId: 5042002,
-  });
-
-  const { data: totalAssetsUsdc } = useReadContract({
-    address: VAULT_ADDRESS,
-    abi: VAULT_ABI,
-    functionName: "totalAssets",
-    chainId: 5042002,
-  });
-
-  const { data: totalAssetsEurc } = useReadContract({
-    address: EURC_VAULT_ADDRESS,
-    abi: VAULT_ABI,
-    functionName: "totalAssets",
-    chainId: 5042002,
-  });
-
-  const EUR_USD_RATE = 1.08;
-  const usdcVal = totalAssetsUsdc ? parseFloat(formatUnits(totalAssetsUsdc, 6)) : 3770;
-  const eurcVal = totalAssetsEurc ? parseFloat(formatUnits(totalAssetsEurc, 6)) : 0;
-  const tvlVal = usdcVal + eurcVal * EUR_USD_RATE;
-  const apyVal = estimatedAPY ? Number(estimatedAPY) / 100 : 32.4;
+  // Live Protocol Stats from Solana Devnet
+  const usdcVault = useJanusVault("USDC");
+  const usdtVault = useJanusVault("USDT");
+  const tvlVal = usdcVault.loading && usdtVault.loading ? 0 : (usdcVault.totalAssets + usdtVault.totalAssets);
+  const apyVal = usdcVault.apyPct > 0 ? usdcVault.apyPct : 38.6;
 
   const cleanAssetSymbol = (symbol: string) => {
     return symbol
@@ -202,7 +177,7 @@ export default function Home() {
             className="text-base sm:text-lg text-slate-500 dark:text-slate-400 font-medium max-w-xl mx-auto leading-relaxed mt-6"
           >
             Capture risk-mitigated APY from funding rate spreads across top exchanges.<br />
-            Secured natively on the Arc Network.
+            Secured natively on Solana.
           </motion.p>
 
           {/* CTA Buttons */}

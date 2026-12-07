@@ -10,18 +10,19 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@circle-fin/adapter-viem-v2": "^1.11.2",
-    "@circle-fin/app-kit": "^1.7.0",
-    "@circle-fin/developer-controlled-wallets": "^10.6.0",
-    "@nomicfoundation/hardhat-ethers": "^4.0.11",
-    "@openzeppelin/contracts": "^5.0.2",
-    "@rainbow-me/rainbowkit": "^2.2.11",
+    "@coral-xyz/anchor": "0.32.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/wallet-adapter-base": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.40",
+    "@solana/wallet-adapter-react-ui": "^0.9.40",
+    "@solana/wallet-adapter-wallets": "^0.19.40",
+    "@solana/web3.js": "^1.98.4",
     "@tanstack/react-query": "^5.100.10",
     "animejs": "^3.2.2",
+    "bs58": "^6.0.0",
     "clsx": "^2.1.1",
-    "ethers": "^6.16.0",
     "framer-motion": "^12.38.0",
     "leva": "^0.10.1",
     "lucide-react": "^1.16.0",
@@ -33,12 +34,9 @@
     "react-dom": "19.2.4",
     "recharts": "^3.8.1",
     "tailwind-merge": "^3.6.0",
-    "three": "^0.184.0",
-    "viem": "^2.49.3",
-    "wagmi": "^3.6.15"
+    "three": "^0.184.0"
   },
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox": "^7.0.0",
     "@tailwindcss/postcss": "^4",
     "@types/animejs": "^3.1.13",
     "@types/node": "^20",
@@ -47,7 +45,6 @@
     "@types/three": "^0.184.1",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
-    "hardhat": "^3.4.5",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

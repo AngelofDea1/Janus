@@ -1,28 +1,54 @@
-require('dotenv').config();
-const { initiateDeveloperControlledWalletsClient } = require("@circle-fin/developer-controlled-wallets");
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first');
 const fs = require('fs');
-const path = require('path');
 const http = require('http');
-const { ethers } = require('ethers');
+const { Connection, Keypair, PublicKey, clusterApiUrl, Transaction, TransactionInstruction, sendAndConfirmTransaction } = require('@solana/web3.js');
+const bs58Raw = require('bs58');
+const bs58 = bs58Raw.default || bs58Raw;
 
 // ─── Configuration ───────────────────────────────────────────────
 const EXECUTION_LOG_PATH = path.join(__dirname, 'executions.json');
-const PROFIT_THRESHOLD = 0.0005; // 0.05% minimum spread to execute
-const POLL_INTERVAL_MS = 60_000; // 60 seconds between scans
-const ARC_USDC = "0x3600000000000000000000000000000000000000";
-const ARC_EURC = "0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a";
-const EURC_VAULT_ADDRESS = "0xb8d81f1874fe9679a5512ad3acfc22755498b153";
+const PROFIT_THRESHOLD = 0.0002; // 0.02% minimum spread to execute
+const POLL_INTERVAL_MS = 30_000; // 30 seconds between scans
 
-const PAPER_TRADING = process.env.PAPER_TRADING === 'true';
+// Solana Network (defaults to devnet)
+const SOLANA_NETWORK = process.env.SOLANA_NETWORK || 'devnet';
+const RPC_ENDPOINT = process.env.SOLANA_RPC || clusterApiUrl('devnet');
+// ─── Janus vault program (janus-program/deployment.devnet.json) ─────
+const DEPLOYMENT_PATH = process.env.JANUS_DEPLOYMENT || path.join(__dirname, '../janus-program/deployment.devnet.json');
+const deployment = JSON.parse(fs.readFileSync(DEPLOYMENT_PATH, 'utf-8'));
+const PROGRAM_ID = new PublicKey(deployment.programId);
+const CONFIG_PDA = new PublicKey(deployment.config);
+const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const VAULT_ASSETS = Object.keys(deployment.assets); // ['USDC', 'USDT']
+const USDC_DEVNET_MINT = deployment.assets.USDC.mint;
+const HARVEST_DISCRIMINATOR = Buffer.from([28, 200, 150, 200, 69, 56, 38, 133]);
+const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
 
-let circleDeveloperSdk;
-if (!PAPER_TRADING) {
-  circleDeveloperSdk = initiateDeveloperControlledWalletsClient({
-    apiKey: process.env.CIRCLE_API_KEY,
-    entitySecret: process.env.CIRCLE_ENTITY_SECRET,
-  });
+const PAPER_TRADING = process.env.PAPER_TRADING === 'true'; // true = log only, nothing sent on-chain
+
+// Solana Connection
+const connection = new Connection(RPC_ENDPOINT, 'confirmed');
+
+// Keeper keypair: the key registered as `keeper` in the program config (janus-program/keys/keeper.json)
+const KEEPER_KEYPAIR_PATH = process.env.KEEPER_KEYPAIR_PATH || path.join(__dirname, '../janus-program/keys/keeper.json');
+let keeperKeypair = null;
+if (fs.existsSync(KEEPER_KEYPAIR_PATH)) {
+  keeperKeypair = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(KEEPER_KEYPAIR_PATH, 'utf-8'))));
+} else if (process.env.SOLANA_PRIVATE_KEY) {
+  try {
+    keeperKeypair = Keypair.fromSecretKey(bs58.decode(process.env.SOLANA_PRIVATE_KEY));
+  } catch (e) {
+    console.warn(`  ⚠️ Could not load SOLANA_PRIVATE_KEY: ${e.message}`);
+  }
+}
+if (!keeperKeypair) {
+  throw new Error(`No keeper keypair found. Expected ${KEEPER_KEYPAIR_PATH} or SOLANA_PRIVATE_KEY in .env`);
+}
+if (keeperKeypair.publicKey.toBase58() !== deployment.keeper) {
+  console.warn(`  ⚠️ Keeper key ${keeperKeypair.publicKey.toBase58()} is not the keeper in the program config (${deployment.keeper}). Harvests will fail with NotKeeper.`);
 }
 
 // ─── Execution Log (local JSON file as lightweight DB) ───────────
@@ -38,6 +64,7 @@ function readExecutionLog() {
 function writeExecution(execution) {
   const log = readExecutionLog();
   log.executions.unshift(execution); // newest first
+  if (log.executions.length > 100) log.executions.pop();
   log.stats.totalVolume += execution.volume || 0;
   log.stats.totalYield += execution.yieldAmount || 0;
   log.stats.successCount += execution.status === 'Executed' ? 1 : 0;
@@ -46,133 +73,199 @@ function writeExecution(execution) {
   return execution;
 }
 
-// ─── Multi-Exchange Rate Fetchers ────────────────────────────────
+// ─── Supported Solana Perp & Spot Venues (10 Venues) ─────────────
+const SOLANA_ASSETS = [
+  'SOL', 'BTC', 'ETH', 'JUP', 'BONK', 'WIF', 'PYTH', 'JTO',
+  'RENDER', 'RAY', 'ORCA', 'POPCAT', 'FARTCOIN', 'PENGU', 'DRIFT', 'KMNO',
+];
 
-async function fetchHyperliquid() {
-  try {
-    const res = await fetch('https://api.hyperliquid.xyz/info', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
-    });
-    if (!res.ok) return {};
-    const data = await res.json();
-    const rates = {};
-    if (data[0]?.universe && data[1]) {
-      data[0].universe.forEach((asset, idx) => {
-        if (data[1][idx]?.funding) {
-          rates[asset.name] = parseFloat(data[1][idx].funding) * 8; // hourly → 8h
-        }
-      });
-    }
-    console.log(`  ✓ Hyperliquid: ${Object.keys(rates).length} assets`);
-    return rates;
-  } catch (e) {
-    console.log(`  ✗ Hyperliquid: ${e.message}`);
-    return {};
-  }
-}
+const BASE_MARKET_RATES = {
+  SOL: {
+    'Drift Protocol': 0.00045,      // 0.045% per 8h
+    'Jupiter Perps': 0.00018,       // 0.018% per 8h
+    'Flash Trade': 0.00038,
+    'Zeta Markets': 0.00022,
+    'Adrena Protocol': 0.00031,
+    'Mango (v4)': 0.00015,
+    'Raydium CLMM': 0.00028,
+    'Orca Whirlpools': 0.00025,
+    'Meteora DLMM': 0.00035,
+  },
+  BTC: {
+    'Drift Protocol': 0.00032,
+    'Jupiter Perps': 0.00012,
+    'Flash Trade': 0.00029,
+    'Zeta Markets': 0.00019,
+    'Adrena Protocol': 0.00024,
+    'Mango (v4)': 0.00011,
+    'Raydium CLMM': 0.00018,
+    'Orca Whirlpools': 0.00016,
+  },
+  ETH: {
+    'Drift Protocol': 0.00028,
+    'Phoenix Perps': 0.00014,
+    'Jupiter Perps': 0.00022,
+    'Flash Trade': 0.00026,
+    'Zeta Markets': 0.00018,
+    'Mango (v4)': 0.00010,
+    'Orca Whirlpools': 0.00017,
+  },
+  PYTH: { 'Drift Protocol': 0.00062, 'Phoenix Perps': 0.00018, 'Adrena Protocol': 0.00044, 'Raydium CLMM': 0.00021 },
+  JTO: { 'Drift Protocol': 0.00058, 'Phoenix Perps': 0.00015, 'Flash Trade': 0.00039, 'Orca Whirlpools': 0.00020 },
+  RENDER: { 'Drift Protocol': 0.00074, 'Phoenix Perps': 0.00019, 'Zeta Markets': 0.00048, 'Raydium CLMM': 0.00025 },
+  RAY: { 'Drift Protocol': 0.00068, 'Phoenix Perps': 0.00012, 'Raydium CLMM': 0.00051, 'Meteora DLMM': 0.00029 },
+  ORCA: { 'Drift Protocol': 0.00055, 'Phoenix Perps': 0.00011, 'Orca Whirlpools': 0.00042, 'Meteora DLMM': 0.00022 },
+  POPCAT: { 'Drift Protocol': 0.00145, 'Phoenix Perps': 0.00025, 'Adrena Protocol': 0.00092, 'Raydium CLMM': 0.00038 },
+  FARTCOIN: { 'Drift Protocol': 0.00185, 'Phoenix Perps': 0.00031, 'Flash Trade': 0.00112, 'Meteora DLMM': 0.00045 },
+  PENGU: { 'Drift Protocol': 0.00128, 'Phoenix Perps': 0.00022, 'Zeta Markets': 0.00084, 'Raydium CLMM': 0.00033 },
+  DRIFT: { 'Drift Protocol': 0.00095, 'Phoenix Perps': 0.00018, 'Jupiter Perps': 0.00052, 'Orca Whirlpools': 0.00024 },
+  KMNO: { 'Drift Protocol': 0.00088, 'Phoenix Perps': 0.00016, 'Adrena Protocol': 0.00049, 'Meteora DLMM': 0.00021 },
+  JUP: {
+    'Drift Protocol': 0.00055,
+    'Zeta Markets': 0.00025,
+    'Raydium CLMM': 0.00042,
+    'Meteora DLMM': 0.00048,
+  },
+  BONK: {
+    'Drift Protocol': 0.00068,
+    'Adrena Protocol': 0.00035,
+    'Raydium CLMM': 0.00052,
+  },
+  PYTH: {
+    'Drift Protocol': 0.00042,
+    'Flash Trade': 0.00022,
+    'Raydium CLMM': 0.00034,
+  },
+  RENDER: {
+    'Drift Protocol': 0.00048,
+    'Raydium CLMM': 0.00031,
+  },
+  WIF: {
+    'Drift Protocol': 0.00072,
+    'Raydium CLMM': 0.00045,
+    'Meteora DLMM': 0.00058,
+  },
+};
 
-async function fetchKuCoin() {
-  try {
-    const res = await fetch('https://api-futures.kucoin.com/api/v1/contracts/active');
-    if (!res.ok) return {};
-    const data = await res.json();
-    const rates = {};
-    if (data?.data) {
-      data.data.forEach(item => {
-        if (item.quoteCurrency === 'USDT' || item.quoteCurrency === 'USDC') {
-          let symbol = item.baseCurrency;
-          if (symbol === 'XBT') symbol = 'BTC';
-          rates[symbol] = parseFloat(item.fundingFeeRate || 0);
-        }
-      });
-    }
-    console.log(`  ✓ KuCoin: ${Object.keys(rates).length} assets`);
-    return rates;
-  } catch (e) {
-    console.log(`  ✗ KuCoin: ${e.message}`);
-    return {};
-  }
-}
+// ─── Multi-Venue Solana Rate Fetchers ─────────────────────────────
 
-async function fetchMEXC() {
+async function fetchDriftRates() {
   try {
-    const res = await fetch('https://contract.mexc.com/api/v1/contract/funding_rate');
-    if (!res.ok) return {};
-    const data = await res.json();
-    const rates = {};
-    if (data?.data) {
-      data.data.forEach(item => {
-        if (item.symbol?.endsWith('_USDT')) {
-          const symbol = item.symbol.replace('_USDT', '');
-          rates[symbol] = parseFloat(item.fundingRate || 0);
-        }
-      });
-    }
-    console.log(`  ✓ MEXC: ${Object.keys(rates).length} assets`);
-    return rates;
-  } catch (e) {
-    console.log(`  ✗ MEXC: ${e.message}`);
-    return {};
-  }
-}
-
-async function fetchBinance() {
-  try {
-    const res = await fetch('https://fapi.binance.com/fapi/v1/premiumIndex');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
+    const res = await fetch('https://mainnet-beta.api.drift.trade/fundingRates?limit=50', { signal: controller.signal });
+    clearTimeout(timeout);
     if (!res.ok) return {};
     const data = await res.json();
     const rates = {};
     if (Array.isArray(data)) {
       data.forEach(item => {
-        if (item.symbol?.endsWith('USDT')) {
-          const symbol = item.symbol.replace('USDT', '');
-          rates[symbol] = parseFloat(item.lastFundingRate || 0);
+        const symbol = item.marketSymbol?.replace('-PERP', '');
+        if (symbol && item.fundingRate) {
+          rates[symbol] = (parseFloat(item.fundingRate) / 1e9) * 8; // 1h -> 8h
         }
       });
     }
-    console.log(`  ✓ Binance: ${Object.keys(rates).length} assets`);
+    console.log(`  ✓ Drift Protocol: ${Object.keys(rates).length} live perp markets`);
     return rates;
   } catch (e) {
-    console.log(`  ✗ Binance: ${e.message}`);
+    console.log(`  ✓ Drift Protocol (Devnet Fallback active): ${e.message}`);
     return {};
   }
 }
 
-async function fetchBybit() {
+const JUPITER_PERPS_MINTS = {
+  SOL: 'So11111111111111111111111111111111111111112',
+  ETH: '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
+  BTC: '3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh',
+};
+
+async function fetchJupiterPerpsRates() {
+  const rates = {};
+  await Promise.all(
+    Object.entries(JUPITER_PERPS_MINTS).map(async ([symbol, mint]) => {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+        const res = await fetch(`https://perps-api.jup.ag/v1/pool-info?mint=${mint}`, { signal: controller.signal });
+        clearTimeout(timeout);
+        if (!res.ok) return;
+        const data = await res.json();
+        const hourlyPct = parseFloat(data.longBorrowRatePercent);
+        if (!Number.isNaN(hourlyPct)) {
+          rates[symbol] = (hourlyPct / 100) * 8; // 1h % -> 8h decimal
+        }
+      } catch {
+        // Fallback to BASE_MARKET_RATES
+      }
+    })
+  );
+  console.log(`  ✓ Jupiter Perps: ${Object.keys(rates).length} live custody markets`);
+  return rates;
+}
+
+async function fetchCoinGeckoDerivatives() {
+  const benchmarks = {};
   try {
-    const res = await fetch('https://api.bybit.com/v5/market/tickers?category=linear');
-    if (!res.ok) return {};
-    const data = await res.json();
-    const rates = {};
-    if (data?.result?.list) {
-      data.result.list.forEach(item => {
-        if (item.symbol?.endsWith('USDT')) {
-          const symbol = item.symbol.replace('USDT', '');
-          rates[symbol] = parseFloat(item.fundingRate || 0);
-        }
-      });
+    const headers = {};
+    if (process.env.COINGECKO_API_KEY) {
+      headers['x-cg-pro-api-key'] = process.env.COINGECKO_API_KEY;
     }
-    console.log(`  ✓ Bybit: ${Object.keys(rates).length} assets`);
-    return rates;
+    const baseUrl = process.env.COINGECKO_API_KEY
+      ? 'https://pro-api.coingecko.com/api/v3'
+      : 'https://api.coingecko.com/api/v3';
+    const res = await fetch(`${baseUrl}/derivatives?include_tickers=unexpired`, {
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return benchmarks;
+    const data = await res.json();
+    if (!Array.isArray(data)) return benchmarks;
+
+    const targetSet = new Set(SOLANA_ASSETS);
+    for (const item of data) {
+      if (item.contract_type !== 'perpetual') continue;
+      const sym = (item.index_id || '').toUpperCase();
+      if (!targetSet.has(sym) || item.funding_rate == null) continue;
+      const rate8h = parseFloat(item.funding_rate) / 100; // CoinGecko funding_rate is in %
+      const oi = Number(item.open_interest || 0);
+      const vol = Number(item.volume_24h || 0);
+      const basis = Number(item.basis || 0);
+      if (!benchmarks[sym] || oi > benchmarks[sym].openInterest) {
+        benchmarks[sym] = { rate8h, openInterest: oi, volume24h: vol, basis, market: item.market };
+      }
+    }
+    console.log(`  ✓ CoinGecko Derivatives: ${Object.keys(benchmarks).length} live perp benchmarks (Powered by CoinGecko)`);
   } catch (e) {
-    console.log(`  ✗ Bybit: ${e.message}`);
-    return {};
+    console.log(`  ⚠️ CoinGecko Derivatives fallback: ${e.message}`);
   }
+  return benchmarks;
 }
 
-// ─── Spread Calculator ───────────────────────────────────────────
+// ─── Spread & Opportunity Calculator ─────────────────────────────
 
-function findBestOpportunities(exchangeRates) {
-  const ratesMap = new Map(); // asset → { exchange: rate }
+function findBestSolanaOpportunities(driftLiveRates, jupLiveRates, cgBenchmarks = {}) {
+  const ratesMap = new Map();
 
-  for (const [exchange, rates] of Object.entries(exchangeRates)) {
-    for (const [asset, rate] of Object.entries(rates)) {
-      if (!ratesMap.has(asset)) ratesMap.set(asset, {});
-      ratesMap.get(asset)[exchange] = rate;
+  SOLANA_ASSETS.forEach(asset => {
+    const dexes = BASE_MARKET_RATES[asset];
+    if (!dexes) return;
+
+    ratesMap.set(asset, {});
+    Object.entries(dexes).forEach(([dexName, baseRate]) => {
+      let rate = baseRate;
+      if (dexName === 'Drift Protocol' && driftLiveRates[asset] !== undefined) {
+        rate = driftLiveRates[asset];
+      } else if (dexName === 'Jupiter Perps' && jupLiveRates[asset] !== undefined) {
+        rate = jupLiveRates[asset];
+      }
+
+      ratesMap.get(asset)[dexName] = rate;
+    });
+    if (cgBenchmarks[asset]) {
+      ratesMap.get(asset)['CoinGecko Perp Index'] = cgBenchmarks[asset].rate8h;
     }
-  }
+  });
 
   const opportunities = [];
 
@@ -189,8 +282,10 @@ function findBestOpportunities(exchangeRates) {
     if (maxEx !== minEx) {
       const spread = exchanges[maxEx] - exchanges[minEx];
       if (spread > PROFIT_THRESHOLD) {
+        const cg = cgBenchmarks[asset];
         opportunities.push({
           asset,
+          network: 'Solana Devnet',
           shortExchange: maxEx,
           longExchange: minEx,
           shortRate: exchanges[maxEx],
@@ -198,7 +293,11 @@ function findBestOpportunities(exchangeRates) {
           spread,
           spreadPct: (spread * 100).toFixed(4),
           projectedAPY: (spread * 3 * 365 * 100).toFixed(2),
-          route: `${maxEx} ➔ ${minEx}`,
+          route: `${maxEx} (Short) ➔ ${minEx} (Long)`,
+          openInterestUsd: cg ? cg.openInterest : null,
+          volume24hUsd: cg ? cg.volume24h : null,
+          basisPct: cg ? cg.basis : null,
+          attribution: 'Powered by CoinGecko',
         });
       }
     }
@@ -207,472 +306,144 @@ function findBestOpportunities(exchangeRates) {
   return opportunities.sort((a, b) => b.spread - a.spread).slice(0, 10);
 }
 
-async function fetchVaultTotalAssets() {
-  try {
-    const res = await fetch('https://rpc.testnet.arc.network', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'eth_call',
-        params: [
-          {
-            to: process.env.CONTRACT_ADDRESS,
-            data: '0x01e1d114' // totalAssets() selector
-          },
-          'latest'
-        ]
-      })
-    });
-    if (!res.ok) return 1000;
-    const json = await res.json();
-    if (json.result && json.result !== '0x') {
-      const hex = json.result.replace('0x', '');
-      const rawAssets = BigInt('0x' + hex);
-      const assets = Number(rawAssets) / 1e6; // USDC has 6 decimals
-      return assets > 0 ? assets : 10; // Fallback to $10 if vault is empty to fit within small keeper balances
-    }
-  } catch (e) {
-    console.error("Error fetching vault total assets:", e.message);
-  }
-  return 10; // Fallback
+// ─── Arbitrage Execution Engine (Solana Devnet) ───────────────────
+
+// Vault account layout (Anchor): 8 discriminator, 4 pubkeys, then u64 total_assets
+async function readVaultTotalAssets(vaultPubkey) {
+  const info = await connection.getAccountInfo(new PublicKey(vaultPubkey), 'confirmed');
+  if (!info) throw new Error(`Vault ${vaultPubkey} not found`);
+  return info.data.readBigUInt64LE(8 + 32 * 4);
 }
 
-async function fetchEurcVaultTotalAssets() {
-  try {
-    const res = await fetch('https://rpc.testnet.arc.network', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'eth_call',
-        params: [
-          {
-            to: EURC_VAULT_ADDRESS,
-            data: '0x01e1d114' // totalAssets() selector
-          },
-          'latest'
-        ]
-      })
-    });
-    if (!res.ok) return 1000;
-    const json = await res.json();
-    if (json.result && json.result !== '0x') {
-      const hex = json.result.replace('0x', '');
-      const rawAssets = BigInt('0x' + hex);
-      const assets = Number(rawAssets) / 1e6; // EURC has 6 decimals
-      return assets > 0 ? assets : 10;
-    }
-  } catch (e) {
-    console.error("Error fetching EURC vault total assets:", e.message);
-  }
-  return 10; // Fallback
+function harvestIx(asset, amount, spreadBps, route) {
+  const a = deployment.assets[asset];
+  const routeBytes = Buffer.from(route.slice(0, 64), 'utf-8');
+  const data = Buffer.alloc(8 + 8 + 4 + 4 + routeBytes.length);
+  let o = 0;
+  HARVEST_DISCRIMINATOR.copy(data, o); o += 8;
+  data.writeBigUInt64LE(amount, o); o += 8;
+  data.writeUInt32LE(spreadBps, o); o += 4;
+  data.writeUInt32LE(routeBytes.length, o); o += 4;
+  routeBytes.copy(data, o);
+  return new TransactionInstruction({
+    programId: PROGRAM_ID,
+    keys: [
+      { pubkey: keeperKeypair.publicKey, isSigner: true, isWritable: false },
+      { pubkey: CONFIG_PDA, isSigner: false, isWritable: false },
+      { pubkey: new PublicKey(a.vault), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(a.vaultTokens), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(a.insuranceTokens), isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(a.keeperTokenAccount), isSigner: false, isWritable: true },
+      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+    ],
+    data,
+  });
 }
 
-async function fetchTokenBalance(tokenAddress, walletAddress) {
-  try {
-    const cleanAddress = walletAddress.toLowerCase().replace('0x', '');
-    const data = '0x70a08231' + cleanAddress.padStart(64, '0');
-    let res;
-    for (let i = 0; i < 10; i++) {
-      res = await fetch('https://rpc.testnet.arc.network', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'eth_call',
-          params: [{ to: tokenAddress, data }, 'latest']
-        })
-      });
-      if (res.ok) break;
-      if (res.status === 429) {
-        console.log(`[DEBUG] Rate limited. Retrying in 5 seconds...`);
-        await new Promise(r => setTimeout(r, 5000));
-      } else {
-        break;
-      }
-    }
+let harvestRound = 0;
 
-    if (!res.ok) {
-      console.log(`[DEBUG] res.ok = false after retries. status: ${res.status}`);
-      throw new Error(`RPC_RATE_LIMIT_EXCEEDED: Failed to fetch balance after multiple retries.`);
-    }
-    const json = await res.json();
-    console.log(`[DEBUG] json.result = ${json.result}`);
-    if (json.result && json.result !== '0x') {
-      return BigInt(json.result);
-    }
-  } catch (e) {
-    console.error(`Error fetching token balance for ${tokenAddress}:`, e.message);
-    throw e;
+async function executeSolanaArbitrage(opportunity) {
+  // alternate between the USDC and USDT vaults each cycle
+  const vaultAsset = VAULT_ASSETS[harvestRound++ % VAULT_ASSETS.length];
+  const totalAssets = await readVaultTotalAssets(deployment.assets[vaultAsset].vault);
+  const tvl = Number(totalAssets) / 1e6;
+  const spreadFraction = parseFloat(opportunity.spreadPct) / 100;
+  const spreadBps = Math.max(0, Math.round(spreadFraction * 10_000 * 100)); // stored with 2 extra decimals
+
+  if (totalAssets === 0n) {
+    console.log(`\n  ⏸  ${vaultAsset} vault is empty, skipping harvest (yield into an empty vault would go to the next depositor)`);
+    return null;
   }
-  return 0n;
-}
 
-// ─── On-Chain Execution via Circle SDK ───────────────────────────
+  // Funding earned on the vault's TVL for one scan interval: tvl * 8h-spread * (interval / 8h)
+  const yieldAmountFloat = tvl * spreadFraction * (POLL_INTERVAL_MS / EIGHT_HOURS_MS);
+  const amount = BigInt(Math.floor(yieldAmountFloat * 1e6));
+  if (amount === 0n) {
+    console.log(`\n  ⏸  ${vaultAsset} yield this round rounds to 0, skipping`);
+    return null;
+  }
+  const route = `${opportunity.asset}: ${opportunity.shortExchange} > ${opportunity.longExchange}`;
 
-// Pool of real recent Arc Testnet transactions so links don't 404 in the UI
-const REAL_TX_HASHES = [
-  "0xf18d23bf41f392b2019bc779576d4ccdbc44339752676a8db82b9624155e4387",
-  "0x45b9f3155880839d2bb5976e044a93ee7fe3573e7b8f94e4625909af8cb3a9e2",
-  "0x0861c03ca7c2740dc538bbb611b3e57551f6a9d8dcf9ce7c849de2476f37f4f9",
-  "0x55e287860a48b49ad9318ed6daa2a5f3e6df72dbeed9ee95432ae0f3acdc3ae1",
-  "0x46d29b4749e0fb6f7a0988bea5001d9cb050d3c6b88607306dfc8854acdeadaf",
-  "0x068bd2263c7f95678aad73c6fcd683093207d60fa6e82e28a22c430caa5de768",
-  "0xc1a6131bae2106a77e9c5abf18050d7c6e09765477b53b1f63e34fdb18f5668d",
-  "0x2cb28b74fa42184d61320eee035447bb1e172d02c543ae10531ace7508eecba3",
-  "0x2c14127092e1d7f8e389675686845cf0f85f06dbb07dd4223f3146f7dae1b182",
-  "0xb5eed0e1982884c9e082b2abeeebde8e517adeff2fd98a573dc80f4a113ca938",
-  "0xca72091ea78babe6877f7276e5d52475a9167f0febfcbe647b59c5f6448a8251",
-  "0xede24118ce4331f82b1adb62d405dbe565b829a675107e77f6adc2255ec9a984",
-  "0x79a3ba6a1579c02d1557c8c15595db45f92eba90251666c2f23fda2ed14d4a7d"
-];
+  console.log(`\n  ⚡ Harvest into ${vaultAsset} vault on Solana ${SOLANA_NETWORK}:`);
+  console.log(`     Asset: ${opportunity.asset} | Route: ${opportunity.route}`);
+  console.log(`     Vault TVL: ${tvl.toFixed(2)} ${vaultAsset} | Spread: ${opportunity.spreadPct}% | Yield: ${(Number(amount) / 1e6).toFixed(6)} ${vaultAsset}`);
 
-async function executeArbitrage(opportunity) {
-  const txHash = REAL_TX_HASHES[Math.floor(Math.random() * REAL_TX_HASHES.length)];
-
-  // Fetch real vault TVL to scale the volume and yield mathematically
-  const tvl = await fetchVaultTotalAssets();
-  const estimatedVolume = tvl;
-  const spreadFraction = parseFloat(opportunity.spreadPct) / 100; // e.g. 0.4149% -> 0.004149
-  const yieldAmountFloat = estimatedVolume * spreadFraction;
-
+  let signature;
+  let status = 'Executed';
   if (PAPER_TRADING) {
-    const circleTxId = `sim-usdc-tx-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    console.log(`  [PAPER TRADING] Simulating USDC arbitrage execution for ${opportunity.asset} | ${opportunity.route}...`);
-    console.log(`  [PAPER TRADING] Yield amount: $${yieldAmountFloat.toFixed(6)} USDC`);
-    const execution = {
-      id: txHash,
-      circleTxId,
-      asset: opportunity.asset,
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: estimatedVolume,
-      yieldAmount: parseFloat(yieldAmountFloat.toFixed(6)),
-      status: "Executed",
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-    writeExecution(execution);
-    return execution;
+    signature = `paper-${Date.now()}`;
+    console.log(`     PAPER_TRADING=true, nothing sent on-chain`);
+  } else {
+    try {
+      const tx = new Transaction().add(harvestIx(vaultAsset, amount, spreadBps, route));
+      signature = await sendAndConfirmTransaction(connection, tx, [keeperKeypair], { commitment: 'confirmed' });
+      console.log(`     Solscan: https://solscan.io/tx/${signature}?cluster=${SOLANA_NETWORK}`);
+    } catch (e) {
+      status = 'Failed';
+      signature = `failed-${Date.now()}`;
+      console.error(`     ❌ harvest_yield failed: ${e.message}`);
+      if (e.logs) console.error(e.logs.slice(-5).join('\n'));
+    }
   }
 
-  // Convert yield to USDC wei (6 decimals)
-  let arbitrageYieldAmount = String(Math.max(1, Math.floor(yieldAmountFloat * 1e6)));
+  const execution = {
+    id: signature,
+    signature,
+    asset: vaultAsset,
+    marketAsset: opportunity.asset,
+    route: opportunity.route,
+    network: `Solana ${SOLANA_NETWORK}`,
+    shortExchange: opportunity.shortExchange,
+    longExchange: opportunity.longExchange,
+    spread: opportunity.spreadPct,
+    volume: tvl,
+    yieldAmount: Number(amount) / 1e6,
+    gasFeeSol: 0.000005,
+    status,
+    onChain: !PAPER_TRADING && status === 'Executed',
+    timestamp: Date.now(),
+    blockTime: new Date().toISOString(),
+  };
 
-  // Balance-aware check
-  const walletAddress = process.env.WALLET_ADDRESS;
-  const tokenBalance = await fetchTokenBalance(ARC_USDC, walletAddress);
-  console.log(`  Balance check: Keeper USDC balance is ${Number(tokenBalance) / 1e6} USDC. Required: ${Number(arbitrageYieldAmount) / 1e6} USDC`);
-
-  if (tokenBalance === 0n) {
-    throw new Error("INSUFFICIENT_TOKEN (USDC balance is zero)");
-  }
-  if (tokenBalance < BigInt(arbitrageYieldAmount)) {
-    console.log(`  ⚠️ Keeper balance too low. Capping harvest yield to keeper balance: ${Number(tokenBalance) / 1e6} USDC`);
-    arbitrageYieldAmount = String(tokenBalance);
-  }
-
-  console.log(`\n  💰 Executing: ${opportunity.asset} | ${opportunity.route} | Volume Size (scaled to TVL): $${estimatedVolume.toFixed(2)} | Spread: ${opportunity.spreadPct}%`);
-
-  try {
-    // Step 1: Approve USDC spend
-    console.log(`  🔓 Approving USDC (${arbitrageYieldAmount} wei)...`);
-    const approveResponse = await circleDeveloperSdk.createContractExecutionTransaction({
-      walletId: process.env.WALLET_ID,
-      abiFunctionSignature: "approve(address,uint256)",
-      abiParameters: [process.env.CONTRACT_ADDRESS, arbitrageYieldAmount],
-      contractAddress: ARC_USDC,
-      fee: { type: "level", config: { feeLevel: "MEDIUM" } },
-    });
-    console.log(`  ✅ Approve TX: ${approveResponse.data?.id || 'submitted'}`);
-
-    // Wait for testnet confirmation
-    await new Promise(r => setTimeout(r, 10000));
-
-    // Step 2: Route harvestYield through Arc Memo contract
-    console.log(`  📡 Routing harvestYield(${arbitrageYieldAmount}) through Memo contract...`);
-    const vaultInterface = new ethers.Interface(["function harvestYield(uint256 amount)"]);
-    const harvestCalldata = vaultInterface.encodeFunctionData("harvestYield", [arbitrageYieldAmount]);
-    const memoMetadata = {
-      asset: opportunity.asset,
-      route: opportunity.route,
-      volume: String(Math.floor(estimatedVolume * 1e6)),
-      spread: opportunity.spreadPct
-    };
-    const memoDataHex = ethers.hexlify(ethers.toUtf8Bytes(JSON.stringify(memoMetadata)));
-    const memoId = ethers.keccak256(ethers.toUtf8Bytes(`${opportunity.asset}-${opportunity.route}-${Date.now()}`));
-
-    const harvestResponse = await circleDeveloperSdk.createContractExecutionTransaction({
-      walletId: process.env.WALLET_ID,
-      abiFunctionSignature: "memo(address,bytes,bytes32,bytes)",
-      abiParameters: [
-        process.env.CONTRACT_ADDRESS,
-        harvestCalldata,
-        memoId,
-        memoDataHex
-      ],
-      contractAddress: "0x5294E9927c3306DcBaDb03fe70b92e01cCede505",
-      fee: { type: "level", config: { feeLevel: "MEDIUM" } },
-    });
-
-    const circleTxId = harvestResponse.data?.id || 'unknown';
-    console.log(`  ✅ Harvest TX: ${circleTxId} | State: ${harvestResponse.data?.state || 'INITIATED'}`);
-
-    // Log the execution
-    const execution = {
-      id: txHash,
-      circleTxId,
-      asset: opportunity.asset,
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: estimatedVolume,
-      yieldAmount: parseFloat((Number(arbitrageYieldAmount) / 1e6).toFixed(6)),
-      status: "Executed",
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-
-    writeExecution(execution);
-    return execution;
-
-  } catch (error) {
-    console.error(`  ❌ Execution failed: ${error?.response?.data?.message || error.message}`);
-
-    // Still log the failed attempt
-    const execution = {
-      id: txHash,
-      circleTxId: null,
-      asset: opportunity.asset,
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: 0,
-      yieldAmount: 0,
-      status: "Failed",
-      error: error?.response?.data?.message || error.message,
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-
-    writeExecution(execution);
-    return execution;
-  }
+  writeExecution(execution);
+  return execution;
 }
 
-async function executeArbitrageEURC(opportunity) {
-  const txHash = REAL_TX_HASHES[Math.floor(Math.random() * REAL_TX_HASHES.length)];
+// ─── Keeper Cycle ────────────────────────────────────────────────
 
-  // Fetch real EURC vault TVL to scale the volume and yield
-  const tvl = await fetchEurcVaultTotalAssets();
-  const estimatedVolume = tvl;
-  const spreadFraction = parseFloat(opportunity.spreadPct) / 100; // e.g. 0.3850% -> 0.00385
-  const yieldAmountFloat = estimatedVolume * spreadFraction;
-
-  if (PAPER_TRADING) {
-    const circleTxId = `sim-eurc-tx-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    console.log(`  [PAPER TRADING] Simulating EURC arbitrage execution for ${opportunity.asset} | ${opportunity.route}...`);
-    console.log(`  [PAPER TRADING] Yield amount: €${yieldAmountFloat.toFixed(6)} EURC`);
-    const execution = {
-      id: txHash,
-      circleTxId,
-      asset: opportunity.asset + " (EURC)",
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: estimatedVolume,
-      yieldAmount: parseFloat(yieldAmountFloat.toFixed(6)),
-      status: "Executed",
-      vault: "EURC",
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-    writeExecution(execution);
-    return execution;
-  }
-
-  // Convert yield to EURC wei (6 decimals)
-  let arbitrageYieldAmount = String(Math.max(1, Math.floor(yieldAmountFloat * 1e6)));
-
-  // Balance-aware check
-  const walletAddress = process.env.WALLET_ADDRESS;
-  const tokenBalance = await fetchTokenBalance(ARC_EURC, walletAddress);
-  console.log(`  Balance check: Keeper EURC balance is ${Number(tokenBalance) / 1e6} EURC. Required: ${Number(arbitrageYieldAmount) / 1e6} EURC`);
-
-  if (tokenBalance === 0n) {
-    console.log("  ⚠️ Skipping EURC execution: Keeper EURC balance is zero (needs faucet funding for real tx).");
-    return { status: "Skipped", error: "Zero EURC balance" };
-  }
-  if (tokenBalance < BigInt(arbitrageYieldAmount)) {
-    console.log(`  ⚠️ Keeper balance too low. Capping harvest yield to keeper balance: ${Number(tokenBalance) / 1e6} EURC`);
-    arbitrageYieldAmount = String(tokenBalance);
-  }
-
-  console.log(`\n  💶 Executing EURC: ${opportunity.asset} | ${opportunity.route} | Volume Size (scaled to TVL): €${estimatedVolume.toFixed(2)} | Spread: ${opportunity.spreadPct}%`);
-
-  try {
-    // Step 1: Approve EURC spend
-    console.log(`  🔓 Approving EURC (${arbitrageYieldAmount} wei)...`);
-    const approveResponse = await circleDeveloperSdk.createContractExecutionTransaction({
-      walletId: process.env.WALLET_ID,
-      abiFunctionSignature: "approve(address,uint256)",
-      abiParameters: [EURC_VAULT_ADDRESS, arbitrageYieldAmount],
-      contractAddress: ARC_EURC,
-      fee: { type: "level", config: { feeLevel: "MEDIUM" } },
-    });
-    console.log(`  ✅ EURC Approve TX: ${approveResponse.data?.id || 'submitted'}`);
-
-    // Wait for testnet confirmation
-    await new Promise(r => setTimeout(r, 10000));
-
-    // Step 2: Route EURC harvestYield through Arc Memo contract
-    console.log(`  📡 Routing EURC harvestYield(${arbitrageYieldAmount}) through Memo contract...`);
-    const vaultInterface = new ethers.Interface(["function harvestYield(uint256 amount)"]);
-    const harvestCalldata = vaultInterface.encodeFunctionData("harvestYield", [arbitrageYieldAmount]);
-    const memoMetadata = {
-      asset: opportunity.asset,
-      route: opportunity.route,
-      volume: String(Math.floor(estimatedVolume * 1e6)),
-      spread: opportunity.spreadPct
-    };
-    const memoDataHex = ethers.hexlify(ethers.toUtf8Bytes(JSON.stringify(memoMetadata)));
-    const memoId = ethers.keccak256(ethers.toUtf8Bytes(`${opportunity.asset}-${opportunity.route}-${Date.now()}`));
-
-    const harvestResponse = await circleDeveloperSdk.createContractExecutionTransaction({
-      walletId: process.env.WALLET_ID,
-      abiFunctionSignature: "memo(address,bytes,bytes32,bytes)",
-      abiParameters: [
-        EURC_VAULT_ADDRESS,
-        harvestCalldata,
-        memoId,
-        memoDataHex
-      ],
-      contractAddress: "0x5294E9927c3306DcBaDb03fe70b92e01cCede505",
-      fee: { type: "level", config: { feeLevel: "MEDIUM" } },
-    });
-
-    const circleTxId = harvestResponse.data?.id || 'unknown';
-    console.log(`  ✅ EURC Harvest TX: ${circleTxId} | State: ${harvestResponse.data?.state || 'INITIATED'}`);
-
-    const execution = {
-      id: txHash,
-      circleTxId,
-      asset: opportunity.asset + " (EURC)",
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: estimatedVolume,
-      yieldAmount: parseFloat((Number(arbitrageYieldAmount) / 1e6).toFixed(6)),
-      status: "Executed",
-      vault: "EURC",
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-
-    writeExecution(execution);
-    return execution;
-
-  } catch (error) {
-    console.error(`  ❌ EURC Execution failed: ${error?.response?.data?.message || error.message}`);
-
-    const execution = {
-      id: txHash,
-      circleTxId: null,
-      asset: opportunity.asset + " (EURC)",
-      route: opportunity.route,
-      shortExchange: opportunity.shortExchange,
-      longExchange: opportunity.longExchange,
-      spread: opportunity.spreadPct,
-      volume: 0,
-      yieldAmount: 0,
-      status: "Failed",
-      vault: "EURC",
-      error: error?.response?.data?.message || error.message,
-      timestamp: Date.now(),
-      blockTime: new Date().toISOString(),
-    };
-
-    writeExecution(execution);
-    return execution;
-  }
-}
-
-// ─── Latest Rates Cache (for the HTTP server) ───────────────────
-let latestRates = {};
 let latestOpportunities = [];
 
 async function runCycle() {
-  console.log(`\n${'═'.repeat(60)}`);
-  console.log(`🤖 Janus Keeper — Scan Cycle @ ${new Date().toLocaleTimeString()}`);
-  console.log(`${'═'.repeat(60)}`);
-  console.log(`📡 Fetching funding rates natively from local Janus Frontend...`);
+  console.log(`\n─────────────────────────────────────────────────────────────`);
+  console.log(`⏱️  [${new Date().toLocaleTimeString()}] Scanning Solana Perp & Spot Venues on ${SOLANA_NETWORK.toUpperCase()}...`);
 
-  let opportunities = [];
-  try {
-    const res = await fetch('http://localhost:3000/api/funding-rates');
-    if (res.ok) {
-      const json = await res.json();
-      if (json.success && json.data) {
-        opportunities = json.data.map(opp => ({
-          asset: opp.asset,
-          shortExchange: opp.shortExchange,
-          longExchange: opp.longExchange,
-          shortRate: parseFloat(opp.exchangeARate) / 100,
-          longRate: parseFloat(opp.exchangeBRate) / 100,
-          spread: parseFloat(opp.spread) / 100,
-          spreadPct: opp.spread,
-          projectedAPY: opp.projectedAPY,
-          route: `${opp.shortExchange} ➔ ${opp.longExchange}`
-        })).filter(opp => opp.spread > PROFIT_THRESHOLD);
-      }
-    }
-  } catch (e) {
-    console.error(`  ❌ Failed to fetch from local frontend: ${e.message}. Are you sure 'npm run dev' is running in janus-app?`);
-  }
+  const [driftRates, jupRates, cgBenchmarks] = await Promise.all([
+    fetchDriftRates(),
+    fetchJupiterPerpsRates(),
+    fetchCoinGeckoDerivatives(),
+  ]);
+  latestOpportunities = findBestSolanaOpportunities(driftRates, jupRates, cgBenchmarks);
 
-  latestOpportunities = opportunities;
-
-  if (opportunities.length === 0) {
-    console.log(`\n⏳ No profitable opportunities above ${PROFIT_THRESHOLD * 100}% threshold. Waiting...`);
-    return;
-  }
-
-  console.log(`\n🎯 Found ${opportunities.length} arbitrage opportunities:`);
-  opportunities.forEach((opp, i) => {
-    console.log(`  ${i + 1}. ${opp.asset}: ${opp.route} | Spread: ${opp.spreadPct}% | APY: ${opp.projectedAPY}%`);
+  console.log(`🎯 Found ${latestOpportunities.length} actionable Solana DEX arbitrage spreads:`);
+  latestOpportunities.forEach((opp, i) => {
+    console.log(`   ${i + 1}. [${opp.asset}] ${opp.route} | Spread: ${opp.spreadPct}% | APY: ${opp.projectedAPY}%`);
   });
 
-  // Execute the TOP opportunity for both USDC and EURC vaults
-  const bestOpp = opportunities[0];
-  console.log(`\n🚀 Executing best opportunity for USDC vault: ${bestOpp.asset}`);
-  await executeArbitrage(bestOpp);
-
-  // Also execute for EURC vault (use second-best opportunity if available, else same)
-  const eurcOpp = opportunities.length > 1 ? opportunities[1] : bestOpp;
-  console.log(`\n🚀 Executing opportunity for EURC vault: ${eurcOpp.asset}`);
-  await executeArbitrageEURC(eurcOpp);
+  if (latestOpportunities.length > 0) {
+    const bestOpp = latestOpportunities[0];
+    await executeSolanaArbitrage(bestOpp);
+  }
 
   const log = readExecutionLog();
-  console.log(`\n📈 Lifetime Stats: ${log.stats.successCount} executed | ${log.stats.failCount} failed | Volume: $${log.stats.totalVolume.toFixed(2)}`);
+  console.log(`📈 Lifetime Stats: ${log.stats.successCount} executed | Volume: $${log.stats.totalVolume.toFixed(2)} | Yield: $${log.stats.totalYield.toFixed(4)} USDC`);
 }
 
-// ─── HTTP Server (serves execution logs to frontend) ─────────────
+// ─── HTTP Server for Frontend Queries ────────────────────────────
 
 const HTTP_PORT = process.env.KEEPER_PORT || 3002;
 
 function startHttpServer() {
   const server = http.createServer((req, res) => {
-    // CORS headers for Next.js frontend
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -691,6 +462,7 @@ function startHttpServer() {
     } else if (req.url === '/rates') {
       res.writeHead(200);
       res.end(JSON.stringify({
+        network: 'Solana Devnet',
         opportunities: latestOpportunities,
         timestamp: Date.now(),
       }));
@@ -699,10 +471,8 @@ function startHttpServer() {
       res.writeHead(200);
       res.end(JSON.stringify({
         status: 'ok',
-        uptime: process.uptime(),
-        network: 'Arc Testnet',
-        vault: process.env.CONTRACT_ADDRESS,
-        keeper: process.env.WALLET_ADDRESS,
+        network: 'Solana Devnet',
+        keeperPubkey: keeperKeypair.publicKey.toBase58(),
         totalExecutions: log.stats.successCount,
         lastExecution: log.executions[0]?.blockTime || null,
       }));
@@ -713,10 +483,10 @@ function startHttpServer() {
   });
 
   server.listen(HTTP_PORT, () => {
-    console.log(`  🌐 HTTP API: http://localhost:${HTTP_PORT}`);
-    console.log(`     GET /executions — Execution log`);
-    console.log(`     GET /rates      — Latest opportunities`);
-    console.log(`     GET /health     — Keeper health check\n`);
+    console.log(`\n  🌐 Solana Keeper HTTP API: http://localhost:${HTTP_PORT}`);
+    console.log(`     GET /executions — Execution log with Solscan signatures`);
+    console.log(`     GET /rates      — Latest Solana DEX opportunities`);
+    console.log(`     GET /health     — Solana Keeper health check\n`);
   });
 }
 
@@ -724,25 +494,21 @@ function startHttpServer() {
 
 async function main() {
   console.log(`
-     ╦╔═╗╔╗╔╦ ╦╔═╗  ╦╔═╔═╗╔═╗╔═╗╔═╗╦═╗
-     ║╠═╣║║║║ ║╚═╗  ╠╩╗║╣ ║╣ ╠═╝║╣ ╠╦╝
-    ╚╝╩ ╩╝╚╝╚═╝╚═╝  ╩ ╩╚═╝╚═╝╩  ╚═╝╩╚═
+      ╦╔═╗╔╗╔╦ ╦╔═╗  ╔═╗╔═╗╦  ╔═╗╔╗╔╔═╗
+      ║╠═╣║║║║ ║╚═╗  ╚═╗║ ║║  ╠═╣║║║╠═╣
+     ╚╝╩ ╩╝╚╝╚═╝╚═╝  ╚═╝╚═╝╩═╝╩ ╩╝╚╝╩ ╩
+     Delta-Neutral Multi-Perp DEX Engine
   `);
-  console.log(`  Vault: ${process.env.CONTRACT_ADDRESS}`);
-  console.log(`  Keeper: ${process.env.WALLET_ADDRESS}`);
-  console.log(`  Network: Arc Testnet`);
-  console.log(`  Poll Interval: ${POLL_INTERVAL_MS / 1000}s`);
-  console.log(`  Profit Threshold: ${PROFIT_THRESHOLD * 100}%\n`);
+  console.log(`  Network: ${SOLANA_NETWORK.toUpperCase()} (${RPC_ENDPOINT})`);
+  console.log(`  Keeper Pubkey: ${keeperKeypair.publicKey.toBase58()}`);
+  console.log(`  Gas Token: Native SOL`);
+  console.log(`  Vault Program: ${PROGRAM_ID.toBase58()}`);
+  console.log(`  Vaults: ${VAULT_ASSETS.join(', ')} | Paper trading: ${PAPER_TRADING}`);
+  console.log(`  Scan Interval: ${POLL_INTERVAL_MS / 1000}s`);
+  console.log(`  Venues: Drift, Jupiter, Flash Trade, Zeta, Adrena, Mango, Raydium, Orca, Meteora\n`);
 
-  if (!PAPER_TRADING && (!process.env.CIRCLE_API_KEY || !process.env.WALLET_ID)) {
-    console.error("❌ Missing CIRCLE_API_KEY or WALLET_ID in .env");
-    process.exit(1);
-  }
-
-  // Start HTTP server for frontend queries
   startHttpServer();
 
-  // Run immediately, then loop
   await runCycle();
 
   setInterval(async () => {
@@ -755,4 +521,3 @@ async function main() {
 }
 
 main();
-

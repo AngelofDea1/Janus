@@ -37,7 +37,7 @@ export const Component = () => {
               <JanusLogo className="h-6 w-auto" />
             </Link>
             <p className="text-slate-500 dark:text-slate-400 font-medium text-sm leading-relaxed">
-              Institutional-grade delta-neutral funding rate arbitrage on the Arc L1 Network. Powered by secure smart contracts and autonomous keeper agents.
+              Institutional-grade delta-neutral funding rate arbitrage on Solana. Powered by secure Anchor programs and autonomous keeper agents.
             </p>
           </div>
 

@@ -34,7 +34,7 @@ export default function TermsPage() {
             <section>
               <h2 className="text-2xl font-bold font-heading text-foreground mb-4">2. Description of Service</h2>
               <p>
-                Janus Protocol is a decentralized, non-custodial smart contract system deployed on the Arc Network. It facilitates automated delta-neutral funding rate arbitrage. We do not have custody of your funds; all transactions are executed autonomously by open-source smart contracts.
+                Janus Protocol is a decentralized, non-custodial smart contract system deployed on Solana. It facilitates automated delta-neutral funding rate arbitrage. We do not have custody of your funds; all transactions are executed autonomously by open-source Anchor programs.
               </p>
             </section>
 
