@@ -23,8 +23,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "scripts/**",
     "*.js",
-    "*.cjs",
-    "hardhat.config.js"
+    "*.cjs"
   ]),
 ]);
 

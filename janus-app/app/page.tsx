@@ -1,449 +1,147 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
-import {
-  ArrowRight,
-  Activity,
-  Shield,
-  RefreshCw,
-  Lock,
-  ChevronDown,
-} from "lucide-react";
-import { motion, useInView, animate } from "framer-motion";
-import AssetLogo from "@/components/AssetLogo";
-import { useJanusVault } from "@/hooks/useJanusVault";
+import Marquee from "react-fast-marquee";
+import { motion } from "framer-motion";
+import { ArrowRight } from "lucide-react";
+import HeroPlanet from "@/components/HeroPlanet";
+import { Reveal } from "@/components/landing/Reveal";
+import { Stat } from "@/components/landing/Stat";
+import { getVaultStats, VaultStats } from "@/lib/janus-program";
+import { spreadPct, timeAgo, usd } from "@/lib/format";
 
-import { Pill } from "@/components/landing/Pill";
+const MARKETS = ["SOL", "BTC", "ETH", "JUP", "JTO", "PYTH", "BONK", "WIF"];
 
-// Dynamically import GL to avoid SSR issues with Three.js
-const GL = dynamic(() => import("@/components/gl").then((mod) => ({ default: mod.GL })), {
-  ssr: false,
-});
+const STEPS = [
+  { t: "Scan", d: "Funding rates across every market, every 15 minutes." },
+  { t: "Hedge", d: "Short the perp where funding pays, hold the same size in spot. Price direction cancels out." },
+  { t: "Compound", d: "Profit is booked on-chain. Your jUSDC is worth more each time." },
+];
 
-// --- Animated Counter Component ---
-function AnimatedCounter({
-  value,
-  prefix = "",
-  suffix = "",
-  isM = false,
-  decimals = 1,
-}: {
-  value: number;
-  prefix?: string;
-  suffix?: string;
-  isM?: boolean;
-  decimals?: number;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const isInView = useInView(ref, { once: true, margin: "-50px" });
+const SAFETY = [
+  ["48h withdrawal queue", "Enforced by the program."],
+  ["5-of-9 multisig", "No single key controls settings."],
+  ["5% insurance fund", "Taken from every profitable trade."],
+  ["On-chain ledger", "Every execution, permanently logged."],
+];
 
-  useEffect(() => {
-    if (isInView && ref.current) {
-      animate(0, value, {
-        duration: 2,
-        ease: "easeOut",
-        onUpdate: (latest) => {
-          if (ref.current) {
-            if (isM) {
-              const display =
-                latest >= 1000000
-                  ? (latest / 1000000).toFixed(2) + "M"
-                  : latest >= 1000
-                    ? (latest / 1000).toFixed(2) + "K"
-                    : latest.toFixed(2);
-              ref.current.textContent = `${prefix}${display}${suffix}`;
-            } else {
-              ref.current.textContent = `${prefix}${latest.toFixed(decimals)}${suffix}`;
-            }
-          }
-        },
-      });
-    }
-  }, [isInView, value, prefix, suffix, isM, decimals]);
-
-  return <span ref={ref} className="tabular-nums inline-block text-center">{prefix}0{suffix}</span>;
-}
+interface Exec { id: string; asset: string; route: string; spread: string; yieldAmount: number; timestamp: number }
 
 export default function Home() {
-  const [feedItems, setFeedItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [hovering, setHovering] = useState(false);
-  const [isDark, setIsDark] = useState(true);
+  const [stats, setStats] = useState<VaultStats | null>(null);
+  const [feed, setFeed] = useState<Exec[] | null>(null);
+  const [demo, setDemo] = useState(true);
 
-  // Detect theme changes
   useEffect(() => {
-    const checkTheme = () => {
-      setIsDark(document.documentElement.classList.contains("dark"));
-    };
-    checkTheme();
-    const observer = new MutationObserver(checkTheme);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-    return () => observer.disconnect();
+    getVaultStats().then(setStats);
+    const load = () =>
+      fetch("/api/executions").then((r) => r.json()).then((j) => { setFeed((j.executions || []).slice(0, 4)); setDemo(!!j.demo); }).catch(() => setFeed([]));
+    load();
+    const i = setInterval(load, 20000);
+    return () => clearInterval(i);
   }, []);
-
-  // Live Protocol Stats from Solana Devnet
-  const usdcVault = useJanusVault("USDC");
-  const usdtVault = useJanusVault("USDT");
-  const tvlVal = usdcVault.loading && usdtVault.loading ? 0 : (usdcVault.totalAssets + usdtVault.totalAssets);
-  const apyVal = usdcVault.apyPct > 0 ? usdcVault.apyPct : 38.6;
-
-  const cleanAssetSymbol = (symbol: string) => {
-    return symbol
-      .toUpperCase()
-      .replace(/-PERP$/i, "")
-      .replace(/^1000/i, "")
-      .replace(/_?USDT$/i, "")
-      .replace(/_?USDC$/i, "")
-      .trim();
-  };
-
-  // Fetch live feed data
-  useEffect(() => {
-    async function fetchFeed() {
-      try {
-        const execRes = await fetch("/api/executions");
-        const execJson = await execRes.json();
-        if (execJson.success && execJson.executions?.length > 0) {
-          const top3 = execJson.executions.slice(0, 3).map((ex: any) => ({
-            asset: ex.asset,
-            route: ex.route,
-            spread: formatSpread(ex.spread),
-            time: formatTimeDiff(ex.timestamp),
-          }));
-          setFeedItems(top3);
-          setLoading(false);
-          return;
-        }
-      } catch {
-        /* fall through */
-      }
-
-      try {
-        const res = await fetch("/api/funding-rates");
-        const json = await res.json();
-        if (json.success && json.data?.length > 0) {
-          const top3 = json.data.slice(0, 3).map((opp: any, idx: number) => ({
-            asset: opp.asset,
-            route: `${opp.shortExchange} ➔ ${opp.longExchange}`,
-            spread: formatSpread(opp.spread),
-            time: idx === 0 ? "Live" : `${(idx + 1) * 15}s ago`,
-          }));
-          setFeedItems(top3);
-        }
-      } catch {
-        /* silent */
-      }
-      setLoading(false);
-    }
-    fetchFeed();
-    const interval = setInterval(fetchFeed, 15000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const fadeUp = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" as any } },
-  };
 
   return (
-    <div className="relative min-h-screen text-foreground overflow-x-hidden selection:bg-accent selection:text-white">
-      {/* WebGL Particle Background */}
-      <GL hovering={hovering} isDark={isDark} />
-
-      <section className="relative z-10 flex flex-col h-svh justify-center items-center pt-16">
-        <div className="text-center px-6 max-w-3xl mx-auto">
-
-
-          {/* Hero Heading */}
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.5 }}
-            className="text-4xl sm:text-5xl md:text-6xl font-heading font-extrabold tracking-tight leading-[1.15] text-foreground text-balance"
-          >
-            Institutional-grade Funding Rate Arbitrage
+    <div className="relative overflow-x-hidden">
+      {/* HERO */}
+      <section className="relative min-h-[100svh] flex flex-col items-center justify-center text-center px-5 pt-24 sm:pt-40 pb-14">
+        <HeroPlanet />
+        <div className="relative z-10 flex flex-col items-center max-w-4xl">
+          <motion.h1 initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}
+            className="font-heading font-extrabold text-[clamp(2.6rem,7.5vw,5.5rem)] leading-[1.02] tracking-tight text-balance">
+            Market-neutral yield.<br />On Solana.
           </motion.h1>
-
-          {/* Subtitle */}
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.8 }}
-            className="text-base sm:text-lg text-slate-500 dark:text-slate-400 font-medium max-w-xl mx-auto leading-relaxed mt-6"
-          >
-            Capture risk-mitigated APY from funding rate spreads across top exchanges.<br />
-            Secured natively on Solana.
+          <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.2 }}
+            className="mt-6 max-w-md text-base sm:text-lg text-muted leading-relaxed text-balance">
+            Funding rate arbitrage, hedged on both sides. Deposit USDC and let the spread do the work.
           </motion.p>
-
-          {/* CTA Buttons */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 1.1 }}
-            className="flex flex-row gap-4 justify-center mt-12"
-          >
-            <Link href="/docs">
-              <button className="px-6 py-3 bg-transparent border border-borderLine hover:bg-foreground/[0.03] text-foreground font-bold text-sm rounded-xl transition-all duration-200 cursor-pointer shadow-[0_4px_0_rgba(0,0,0,0.05)] active:translate-y-[4px] active:shadow-none">
-                Read Docs
-              </button>
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.35 }}
+            className="mt-9 flex flex-col sm:flex-row items-center gap-3">
+            <Link href="/app" className="group h-12 px-7 rounded-full bg-accent hover:bg-accentHover text-white font-semibold inline-flex items-center gap-2 transition-colors">
+              Launch App <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
-            <Link href="/app">
-              <button
-                className="group px-6 py-3 bg-foreground text-background font-bold text-sm rounded-xl transition-all duration-200 cursor-pointer shadow-[0_4px_0_rgba(0,0,0,0.2)] dark:shadow-[0_4px_0_rgba(255,255,255,0.2)] active:translate-y-[4px] active:shadow-none hover:opacity-90 flex items-center gap-2"
-                onMouseEnter={() => setHovering(true)}
-                onMouseLeave={() => setHovering(false)}
-              >
-                Launch App
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-              </button>
+            <Link href="/docs" className="h-12 px-7 rounded-full border border-white/20 hover:bg-white/5 font-semibold inline-flex items-center transition-colors">
+              Docs
             </Link>
           </motion.div>
         </div>
 
-        {/* Scroll Indicator - Absolutely Positioned at bottom */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.6, delay: 1.6 }}
-          className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1"
-        >
-          <span className="text-[10px] uppercase tracking-widest font-semibold text-slate-400 dark:text-slate-500">Scroll</span>
-          <motion.div
-            animate={{ y: [0, 6, 0] }}
-            transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-          >
-            <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-          </motion.div>
+        <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.55 }}
+          className="relative z-10 mt-14 w-full max-w-2xl rounded-3xl border border-borderLine bg-panel grid grid-cols-3 divide-x divide-borderLine">
+          <Stat label="TVL" value={stats?.tvl ?? 0} format={{ style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }} />
+          <Stat label="30d APY" value={stats?.apy ?? 0} format={{ minimumFractionDigits: 1, maximumFractionDigits: 1, style: "unit", unit: "percent" } as never} />
+          <Stat label="jUSDC price" value={stats?.sharePrice ?? 1} format={{ style: "currency", currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 }} />
         </motion.div>
+        {(stats?.preview ?? true) && <p className="relative z-10 mt-3 text-[11px] text-muted/70">Devnet preview figures</p>}
       </section>
 
-      {/* ══════════════════════════════════════════════════ */}
-      {/*  BELOW THE FOLD — Stats, Features, Feed          */}
-      {/* ══════════════════════════════════════════════════ */}
-      <div className="relative z-10 w-full">
-        <div className="max-w-5xl mx-auto px-6 py-24 md:py-32">
-          {/* Bento Stats Grid */}
-          <motion.div
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, margin: "-100px" }}
-            variants={{
-              hidden: { opacity: 0 },
-              show: { opacity: 1, transition: { staggerChildren: 0.1 } },
-            }}
-            className="grid md:grid-cols-2 gap-6 mb-24 max-w-2xl mx-auto w-full"
-          >
-            {/* TVL Card */}
-            <motion.div
-              variants={fadeUp}
-              className="bg-panel border border-borderLine rounded-2xl p-6 shadow-premium dark:shadow-premium-dark flex flex-col items-center justify-center text-center"
-            >
-              <div className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
-                Protocol TVL
-              </div>
-              <div className="text-3xl font-heading font-bold text-foreground">
-                <AnimatedCounter value={tvlVal} prefix="$" isM={true} />
-              </div>
-            </motion.div>
+      {/* VENUES */}
+      <section className="border-y border-borderLine py-5" aria-label="Markets scanned">
+        <Marquee speed={32} gradient={false} pauseOnHover>
+          {MARKETS.map((v) => <span key={v} className="mx-9 text-sm font-semibold text-muted">{v}</span>)}
+        </Marquee>
+      </section>
 
-            {/* Yield Card */}
-            <motion.div
-              variants={fadeUp}
-              className="bg-panel border border-borderLine rounded-2xl p-6 shadow-premium dark:shadow-premium-dark flex flex-col items-center justify-center text-center"
-            >
-              <div className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2">
-                30D Yield
+      {/* HOW */}
+      <section className="max-w-4xl mx-auto px-5 py-24 md:py-32 text-center">
+        <Reveal><h2 className="font-heading font-extrabold text-3xl md:text-4xl tracking-tight">How it works</h2></Reveal>
+        <div className="mt-12 grid md:grid-cols-3 gap-4">
+          {STEPS.map((s, i) => (
+            <Reveal key={s.t} delay={i * 0.07}>
+              <div className="h-full rounded-3xl border border-borderLine bg-panel p-7">
+                <div className="text-xs text-muted num">0{i + 1}</div>
+                <h3 className="mt-2 font-heading font-bold text-xl">{s.t}</h3>
+                <p className="mt-2 text-sm text-muted leading-relaxed">{s.d}</p>
               </div>
-              <div className="text-3xl font-heading font-bold text-emerald-500">
-                <AnimatedCounter value={apyVal} suffix="%" decimals={1} />
-              </div>
-            </motion.div>
-          </motion.div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
 
-          {/* Why Secure Arbitrage Feature Section */}
-          <div className="mb-28" id="why-janus">
-            <div className="text-center mb-16">
-              <h2 className="text-3xl md:text-4xl font-heading font-extrabold tracking-tight text-foreground mb-4 drop-shadow-[0_1px_2px_rgba(0,0,0,0.1)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
-                Why Secure Arbitrage via Janus?
-              </h2>
-              <p className="text-slate-500 dark:text-slate-400 font-medium max-w-2xl mx-auto">
-                Fully decentralized, mathematically balanced yields secured by
-                audited ERC-4626 multi-sig vaults.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto mb-16">
-              {/* Consistent Delta-Neutral Yield */}
-              <div className="bg-panel border border-borderLine hover:border-accent/30 rounded-2xl p-7 transition-all duration-300 hover:shadow-premium dark:hover:shadow-premium-dark group">
-                <h3 className="text-lg font-bold font-heading text-foreground mb-2 sm:whitespace-nowrap">
-                  Consistent Delta-Neutral Yield
-                </h3>
-                <p className="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
-                  Positions are mathematically balanced. Janus hedges spot
-                  assets against perpetual shorts, letting you safely harvest
-                  interest spreads in all bull, bear, or sideways trends.
-                </p>
-              </div>
-
-              {/* Institutional Custody Safety */}
-              <div className="bg-panel border border-borderLine hover:border-accent/30 rounded-2xl p-7 transition-all duration-300 hover:shadow-premium dark:hover:shadow-premium-dark group">
-                <h3 className="text-lg font-bold font-heading text-foreground mb-2 sm:whitespace-nowrap">
-                  Institutional Custody Safety
-                </h3>
-                <p className="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
-                  Complete decentralized architecture. Assets reside in
-                  standard audited ERC-4626 multi-sig vaults, ensuring
-                  absolute withdrawal transparency and governance.
-                </p>
-              </div>
-
-              {/* 24/7 Automated Rebalancing */}
-              <div className="bg-panel border border-borderLine hover:border-accent/30 rounded-2xl p-7 transition-all duration-300 hover:shadow-premium dark:hover:shadow-premium-dark group">
-                <h3 className="text-lg font-bold font-heading text-foreground mb-2 sm:whitespace-nowrap">
-                  24/7 Automated Rebalancing
-                </h3>
-                <p className="text-slate-500 dark:text-slate-400 text-sm leading-relaxed">
-                  No manual migrations needed. Distributed keeper loops
-                  evaluate rates across exchanges around the clock, deploying
-                  trades at optimal intervals.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* 2-Column Section: Relayer Spreads (Left) & Live Feed (Right) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start max-w-5xl mx-auto mt-16">
-            {/* Left Column: Cryptographically Audited Relayer Spreads */}
-            <div className="flex flex-col justify-center h-full pr-0 md:pr-4">
-              <h2 className="text-3xl md:text-4xl font-heading font-extrabold tracking-tight text-foreground mb-6 drop-shadow-[0_1px_2px_rgba(0,0,0,0.1)] dark:drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
-                Cryptographically Audited Relayer Spreads
-              </h2>
-              <p className="text-slate-500 dark:text-slate-400 text-sm md:text-base leading-relaxed mb-8">
-                Every transaction routed through our arbitrage vaults is
-                audited by cryptographic Proof of Validation logs. Distributed
-                keeper nodes log state execution on-chain, proving rates
-                and spreads transparently.
-              </p>
-              <div>
-                <Link href="/ledger">
-                  <button className="px-6 py-3 bg-foreground text-background font-bold text-sm rounded-xl transition-all duration-200 cursor-pointer shadow-[0_4px_0_rgba(0,0,0,0.2)] dark:shadow-[0_4px_0_rgba(255,255,255,0.2)] active:translate-y-[4px] active:shadow-none hover:opacity-90">
-                    View Full Ledger &rarr;
-                  </button>
-                </Link>
-              </div>
-            </div>
-
-            {/* Right Column: Live Arbitrage Feed Container */}
-            <motion.div
-              initial="hidden"
-              whileInView="show"
-              viewport={{ once: true, margin: "-100px" }}
-              variants={{
-                hidden: { opacity: 0, y: 20 },
-                show: { opacity: 1, y: 0, transition: { duration: 0.6 } },
-              }}
-              className="bg-panel border border-borderLine rounded-2xl p-6 shadow-premium dark:shadow-premium-dark w-full"
-            >
-              <div className="flex items-center justify-between mb-6 border-b border-borderLine pb-4">
-                <div>
-                  <h3 className="font-bold font-heading text-lg text-foreground">
-                    Live Arbitrage Feed
-                  </h3>
-                  <p className="text-sm text-slate-500 mt-1">
-                    Real-time cross-exchange spreads captured by keeper loops.
-                  </p>
+      {/* FEED */}
+      <section className="max-w-2xl mx-auto px-5 pb-24 md:pb-32 text-center">
+        <Reveal>
+          <h2 className="font-heading font-extrabold text-3xl md:text-4xl tracking-tight">Recent executions</h2>
+          {demo && <p className="mt-2 text-xs text-muted">Sample data until the Solana keeper is live</p>}
+        </Reveal>
+        <Reveal delay={0.08} className="mt-8">
+          <div className="rounded-3xl border border-borderLine bg-panel overflow-hidden text-left">
+            {feed === null ? (
+              <div className="p-5 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl bg-white/5 animate-pulse" />)}</div>
+            ) : feed.map((e) => (
+              <div key={e.id} className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine">
+                <div className="min-w-0">
+                  <div className="font-semibold">{e.asset}</div>
+                  <div className="text-xs text-muted mt-0.5 truncate">{e.route}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-semibold num">{spreadPct(e.spread)}</div>
+                  <div className="text-xs text-muted mt-0.5 num">{usd(e.yieldAmount)} · {timeAgo(e.timestamp)}</div>
                 </div>
               </div>
-
-              <div className="divide-y divide-borderLine/50">
-                {loading ? (
-                  <div className="space-y-3 py-4">
-                    {[1, 2, 3].map((i) => (
-                      <div
-                        key={i}
-                        className="h-[72px] rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse"
-                      />
-                    ))}
-                  </div>
-                ) : feedItems.length > 0 ? (
-                  feedItems.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between py-4 hover:bg-slate-50/50 dark:hover:bg-white/[0.01] transition-all duration-200 gap-4"
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        {(() => {
-                          const exchanges = item.route.split("➔").map((ex: string) => ex.trim());
-                          if (exchanges.length === 2) {
-                            return (
-                              <div className="flex items-center -space-x-2 shrink-0">
-                                <AssetLogo
-                                  asset={exchanges[0]}
-                                  size={28}
-                                  className="shadow-sm border border-white dark:border-slate-900 rounded-full relative z-10"
-                                />
-                                <AssetLogo
-                                  asset={exchanges[1]}
-                                  size={28}
-                                  className="shadow-sm border border-white dark:border-slate-900 rounded-full relative z-0"
-                                />
-                              </div>
-                            );
-                          }
-                          return <AssetLogo asset={item.asset} size={36} className="shadow-sm border border-slate-100 dark:border-white/5" />;
-                        })()}
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                            {item.asset}
-                            <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-white/5 px-1.5 py-0.5 rounded">
-                              active
-                            </span>
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium truncate">
-                            {item.route}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end shrink-0 text-right">
-                        <div className="text-sm font-bold text-emerald-500 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2.5 py-1 rounded-lg">
-                          {item.spread}
-                        </div>
-                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1.5 font-mono">
-                          {item.time}
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-center py-8 text-sm text-slate-500">
-                    Loading live execution data...
-                  </div>
-                )}
-              </div>
-            </motion.div>
+            ))}
           </div>
-        </div>
-      </div>
+          <Link href="/ledger" className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-foreground transition-colors">
+            Full ledger <ArrowRight className="w-4 h-4" />
+          </Link>
+        </Reveal>
+      </section>
+
+      {/* SAFETY */}
+      <section className="max-w-4xl mx-auto px-5 pb-24 md:pb-32 text-center">
+        <Reveal><h2 className="font-heading font-extrabold text-3xl md:text-4xl tracking-tight">Built to be safe</h2></Reveal>
+        <Reveal delay={0.08} className="mt-10">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-px rounded-3xl overflow-hidden bg-borderLine border border-borderLine">
+            {SAFETY.map(([t, d]) => (
+              <div key={t} className="bg-panel p-6">
+                <div className="font-heading font-bold text-sm">{t}</div>
+                <p className="mt-1.5 text-xs text-muted leading-relaxed">{d}</p>
+              </div>
+            ))}
+          </div>
+        </Reveal>
+      </section>
     </div>
   );
-}
-
-function formatTimeDiff(timestamp: number): string {
-  const diff = Date.now() - timestamp;
-  if (diff < 5000) return "Live";
-  if (diff < 60000) return `${Math.floor(diff / 1000)}s ago`;
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-  return `${Math.floor(diff / 3600000)}h ago`;
-}
-
-function formatSpread(spread: string | number): string {
-  const s = String(spread).trim();
-  const hasSign = s.startsWith("+") || s.startsWith("-");
-  const hasPercent = s.endsWith("%");
-  return `${hasSign ? "" : "+"}${s}${hasPercent ? "" : "%"}`;
 }
