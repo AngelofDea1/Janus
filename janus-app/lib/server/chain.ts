@@ -1,0 +1,106 @@
+import { clusterApiUrl, Connection, type ConfirmedSignatureInfo } from "@solana/web3.js";
+import { CLUSTER, PROGRAM_ID, ASSET_LIST, type AssetSymbol } from "../config";
+import { fetchConfig, fetchVault, parseEvents, vaultPda, type VaultEvent, type VaultState, type ConfigState } from "../vault";
+
+/** Server RPC. SOLANA_RPC_URL can hold a private (keyed) endpoint that never reaches the browser. */
+export const serverConnection = () =>
+  new Connection(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL || clusterApiUrl(CLUSTER), "confirmed");
+
+const memo = new Map<string, { at: number; v: unknown }>();
+async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
+  const v = await load();
+  memo.set(key, { at: Date.now(), v });
+  return v;
+}
+
+/** Program events from the most recent transactions, newest first. */
+export function getEvents(limit = 200): Promise<VaultEvent[]> {
+  return cached(`events:${limit}`, 20_000, async () => {
+    const conn = serverConnection();
+    const sigs: ConfirmedSignatureInfo[] = [];
+    let before: string | undefined;
+    while (sigs.length < limit) {
+      const page = await conn.getSignaturesForAddress(PROGRAM_ID, { limit: Math.min(1000, limit - sigs.length), before });
+      if (!page.length) break;
+      sigs.push(...page);
+      before = page[page.length - 1].signature;
+      if (page.length < 1000) break;
+    }
+    const ok = sigs.filter((s) => !s.err);
+    const events: VaultEvent[] = [];
+    for (let i = 0; i < ok.length; i += 25) {
+      const chunk = ok.slice(i, i + 25);
+      const txs = await conn.getTransactions(chunk.map((s) => s.signature), { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      txs.forEach((tx, k) => {
+        if (tx?.meta?.logMessages) events.push(...parseEvents(tx.meta.logMessages, chunk[k].signature, tx.blockTime ?? chunk[k].blockTime ?? null));
+      });
+    }
+    return events.sort((a, b) => b.ts - a.ts);
+  });
+}
+
+export interface VaultSummary extends VaultState {
+  apyPct: number;
+  apyWindowDays: number;
+  depositors: number;
+  history: { t: number; v: number }[];
+}
+
+export interface ProtocolState { config: ConfigState; vaults: VaultSummary[]; tvl: number; totalYield: number; insurance: number; harvests: number; updatedAt: number }
+
+export function getProtocolState(): Promise<ProtocolState> {
+  return cached("protocol", 15_000, async () => {
+    const conn = serverConnection();
+    const [config, events, ...vaults] = await Promise.all([
+      fetchConfig(conn),
+      getEvents(300).catch(() => [] as VaultEvent[]),
+      ...ASSET_LIST.map((a) => fetchVault(conn, a.symbol)),
+    ]);
+    const summaries: VaultSummary[] = [];
+    for (const v of vaults) {
+      if (!v) continue;
+      const mine = events.filter((e) => "vault" in e && e.vault === v.address).sort((a, b) => a.ts - b.ts);
+      summaries.push({ ...v, ...trailingApy(mine, v.tvl), depositors: new Set(mine.filter((e) => e.kind === "Deposited").map((e) => (e as { user: string }).user)).size, history: tvlHistory(mine, v.tvl) });
+    }
+    return {
+      config, vaults: summaries,
+      tvl: summaries.reduce((s, v) => s + v.tvl, 0),
+      totalYield: summaries.reduce((s, v) => s + v.totalYield, 0),
+      insurance: summaries.reduce((s, v) => s + v.insuranceBalance, 0),
+      harvests: summaries.reduce((s, v) => s + v.harvestCount, 0),
+      updatedAt: Date.now(),
+    };
+  });
+}
+
+/**
+ * Trailing APY from what the keeper actually paid the vault (net of the insurance cut),
+ * over the last 7 days or since the first harvest, whichever is shorter.
+ */
+function trailingApy(events: VaultEvent[], tvl: number) {
+  const now = Date.now(), week = 7 * 86400e3;
+  const h = events.filter((e): e is Extract<VaultEvent, { kind: "YieldHarvested" }> => e.kind === "YieldHarvested" && e.ts > now - week);
+  if (!h.length || tvl <= 0) return { apyPct: 0, apyWindowDays: 0 };
+  const windowMs = Math.max(3600e3, now - h[0].ts);
+  const earned = h.reduce((s, e) => s + (e.amount - e.fee), 0);
+  const base = Math.max(1, tvl - earned);
+  return { apyPct: (earned / base) * (365 * 86400e3 / windowMs) * 100, apyWindowDays: windowMs / 86400e3 };
+}
+
+/** Rebuild TVL over time from the events (oldest first), anchored to the live value. */
+function tvlHistory(events: VaultEvent[], liveTvl: number) {
+  const pts: { t: number; v: number }[] = [];
+  let cur: number | null = null;
+  for (const e of events) {
+    if (e.kind === "Deposited" || e.kind === "YieldHarvested") cur = e.totalAssets;
+    else if (e.kind === "WithdrawalRequested" && cur !== null) cur = Math.max(0, cur - e.assets);
+    if (cur !== null) pts.push({ t: e.ts, v: cur });
+  }
+  pts.push({ t: Date.now(), v: liveTvl });
+  return pts;
+}
+
+export const assetForVault = (vault: string): AssetSymbol | null =>
+  ASSET_LIST.find((a) => vaultPda(a.mint).toBase58() === vault)?.symbol ?? null;

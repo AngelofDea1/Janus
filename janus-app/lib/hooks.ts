@@ -1,0 +1,123 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { LAMPORTS_PER_SOL, PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { toast } from "sonner";
+import { ASSETS, explorerTx, type AssetSymbol } from "./config";
+import { buildTx, explainError, faucetReadyAt, fetchUserRequests, shareMintPda, tokenBalance, vaultPda, type RequestState, type VaultEvent } from "./vault";
+import type { ProtocolState } from "./server/chain";
+import type { serialiseMarket } from "./server/market";
+
+export type Market = ReturnType<typeof serialiseMarket>;
+
+/** Poll a JSON endpoint. Keeps the last good value on errors; exposes the error so views can say so. */
+export function useJson<T>(url: string | null, ms = 30_000) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  const load = useCallback(async () => {
+    const u = urlRef.current;
+    if (!u) { setLoading(false); return; }
+    try {
+      const r = await fetch(u, { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+      if (urlRef.current === u) { setData(j); setError(null); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load data");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    setLoading(true);
+    load();
+    if (!ms) return;
+    const i = setInterval(load, ms);
+    return () => clearInterval(i);
+  }, [url, ms, load]);
+  return { data, error, loading, reload: load };
+}
+
+export const useProtocol = () => useJson<ProtocolState>("/api/vault", 20_000);
+export const useMarket = (notional?: number, hold?: number) =>
+  useJson<Market>(`/api/market${notional || hold ? `?${new URLSearchParams({ ...(notional ? { notional: String(notional) } : {}), ...(hold ? { hold: String(hold) } : {}) })}` : ""}`, 60_000);
+export const useLedger = (q: { kind?: string; user?: string } = {}) => {
+  const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
+  return useJson<{ events: VaultEvent[] }>(`/api/ledger${p ? `?${p}` : ""}`, 20_000);
+};
+
+export interface UserVault { sol: number; asset: number; shares: number; requests: RequestState[]; faucetAt: number }
+
+/** The connected wallet's balances and withdrawal requests for one vault, read straight from devnet. */
+export function useUserVault(symbol: AssetSymbol) {
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
+  const [data, setData] = useState<UserVault | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    if (!publicKey) { setData(null); return; }
+    const a = ASSETS[symbol];
+    const vault = vaultPda(a.mint);
+    try {
+      const [sol, asset, shares, requests, faucetAt] = await Promise.all([
+        connection.getBalance(publicKey),
+        tokenBalance(connection, publicKey, a.mint),
+        tokenBalance(connection, publicKey, shareMintPda(vault)),
+        fetchUserRequests(connection, publicKey, vault, a.decimals),
+        faucetReadyAt(connection, publicKey, a.mint).catch(() => 0),
+      ]);
+      setData({ sol: sol / LAMPORTS_PER_SOL, asset, shares, requests, faucetAt });
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not read your balances");
+    }
+  }, [connection, publicKey, symbol]);
+  useEffect(() => {
+    setData(null);
+    load();
+    const i = setInterval(load, 20_000);
+    return () => clearInterval(i);
+  }, [load]);
+  return { data, error, reload: load };
+}
+
+/** Sign, send and confirm a transaction with toasts that link to Solscan and explain failures. */
+export function useSend() {
+  const { connection } = useConnection();
+  const { publicKey, sendTransaction } = useWallet();
+  const [busy, setBusy] = useState<string | null>(null);
+  const send = useCallback(async (label: string, build: () => Promise<TransactionInstruction | TransactionInstruction[]>, success: string) => {
+    if (!publicKey) return null;
+    setBusy(label);
+    const id = toast.loading(`${label}: approve in your wallet`);
+    try {
+      const ixs = await build();
+      const { tx, blockhash, lastValidBlockHeight } = await buildTx(connection, publicKey, ixs);
+      const sig = await sendTransaction(tx, connection, { preflightCommitment: "confirmed" });
+      toast.loading(`${label}: confirming on Solana`, { id });
+      const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+      if (res.value.err) throw new Error(JSON.stringify(res.value.err));
+      toast.success(success, { id, description: "Confirmed on Solana devnet", action: { label: "View", onClick: () => window.open(explorerTx(sig), "_blank") } });
+      return sig;
+    } catch (e) {
+      toast.error(explainError(e), { id });
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, [connection, publicKey, sendTransaction]);
+  return { send, busy };
+}
+
+export const shareAta = (owner: PublicKey, symbol: AssetSymbol) => getAssociatedTokenAddressSync(shareMintPda(vaultPda(ASSETS[symbol].mint)), owner);
+
+/** Re-render every `ms` so countdowns move. */
+export function useNow(ms = 1000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const i = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(i); }, [ms]);
+  return now;
+}

@@ -1,188 +1,125 @@
-# JANUS
+# Janus
 
-**Automated Multi-Perp Funding Rate & DEX Arbitrage Protocol on Solana**
+Market-neutral funding-rate arbitrage on Solana, priced with live CoinGecko data.
 
-Janus is an automated decentralized vault that captures market-neutral yield from perpetual futures funding rates and spot basis spreads across Solana's deepest DEXes and perp protocols. Users deposit **USDC** or **USDT**, the protocol executes market-neutral arbitrage strategies on-chain, and distributes auto-compounding yield back to depositors.
+Deposit USDC or USDT into a Solana vault and receive jUSDC or jUSDT. A keeper scans perpetual funding rates across ten venues, prices every hedged pair net of a full round trip of costs, blocks anything that fails a risk check, and settles the result into the vault on-chain. The jUSDC price rises with each harvest.
 
-> **Migration Note:** Janus was recently migrated from Arc to **Solana** and is currently live on **Solana Devnet** (Program ID: `CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq`).
+- Live app: https://janushq.xyz
+- Program (devnet): [`CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq`](https://solscan.io/account/CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq?cluster=devnet)
+- Track: Long Tail, Trading & Financial Markets with CoinGecko Data
 
-- **Target APY:** 20-50%+ (market-dependent)
-- **Risk Profile:** Low (delta-neutral positions)
-- **Accounting Token:** SPL-USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` / Devnet `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`)
-- **Gas Token:** Native SOL (~0.000005 SOL per execution)
-- **Supported Wallets:** Phantom, Solflare, Backpack, and standard Solana browser wallets
+## The problem
 
----
+Funding-rate screeners compare raw numbers, but venues settle on different clocks. Hyperliquid pays every hour, Binance every eight. A 0.004% hourly rate is three times a 0.01% eight-hour rate, yet most dashboards show it as smaller. They also ignore that four taker fills and two bid-ask crossings can take days of spread to pay back. Janus fixes both and shows its working.
 
-## What is Funding Rate Arbitrage?
+## What it does
 
-Perpetual futures use funding rates to anchor perp prices to spot:
-- When perps trade above spot: longs pay shorts (positive funding)
-- When perps trade below spot: shorts pay longs (negative funding)
+| Page | What you get |
+|---|---|
+| Trade | Deposit, request a withdrawal, claim test tokens from the program faucet. Real devnet transactions. |
+| Portfolio | Your value, earnings, withdrawal queue with a live countdown, and activity, all read from the chain. |
+| Analytics | Ranked hedged pairs with net APR, breakeven and risk checks for your size and holding period; per-venue funding table; the Solana spot leg; 30-day hedge risk with a safe leverage cap; vault history and the keeper's next move. |
+| Ledger | Every harvest, deposit and withdrawal decoded from program events, linked to Solscan. |
+| Governance | Admin, keeper, fees, caps, delays and insurance balances read live from the program. |
+| Docs, Blog | How it works, methodology, program reference, keeper rules. |
 
-**The Arbitrage:** When Protocol A has +0.05% funding and Protocol B has +0.02% funding, there is a 0.03% spread to capture by:
-1. Opening a short position on the higher-rate protocol
-2. Hedging with an opposite long position on the lower-rate protocol (or spot via Jupiter)
-3. Collecting the spread with zero directional risk (SOL/BTC price up or down does not matter)
+## How CoinGecko API is used
 
----
+All CoinGecko calls run on the server (`lib/server/coingecko.ts`), so the key never reaches the browser. Responses are cached at the edge for 60 seconds to 15 minutes.
 
-## Supported Solana Venues (10 Venues)
+| Endpoint | Used for |
+|---|---|
+| `GET /derivatives` | Funding rate, open interest, 24h volume, bid-ask spread and basis for every perpetual. The core input to every pair. |
+| `GET /onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | The deepest Solana pool for each asset and total on-chain liquidity: the spot leg of cash-and-carry pairs and its price impact. |
+| `GET /onchain/networks/solana/pools/multi/{pools}` | Pool fees for the chosen spot pools. |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` | 30 days of hourly prices for hedge volatility and the leverage cap on the short leg. |
 
-1. **Drift Protocol (v2)** - Orderbook + AMM with continuous hourly funding rates
-2. **Jupiter Perps (JLP)** - Dynamic borrowing and utilization rates
-3. **Flash Trade** - Pool-backed perpetuals with dynamic funding
-4. **Zeta Markets (ZX)** - CLOB-based perpetual futures on Solana
-5. **Adrena Protocol** - Transparent decentralized perp engine
-6. **Mango Markets (v4)** - Solana multi-asset margin and perp contracts
-7. **DecPerp** - Decentralized Solana perpetual contracts
-8. **Raydium (CLMM & CPMM)** - Concentrated liquidity pools for spot hedging
-9. **Orca Whirlpools** - High-efficiency spot concentrated liquidity
-10. **Meteora DLMM** - Dynamic fee pools for basis and volatility harvesting
+The maths lives in `lib/funding.ts` and is covered by tests (`npm test`):
 
-**Spot Aggregation:** Powered by **Jupiter v6 Ultra Routing** across all Solana pools.
+1. Funding arrives as percent per settlement. Each rate is divided by its venue's interval to get percent per hour, then annualised with 8,760 hours.
+2. Perp vs perp: short the highest hourly rate, long the lowest, both above a $2M open-interest floor. Spot vs perp: short the best perp, hold the token on Solana via Jupiter.
+3. Cost = taker fee on open and close for every leg + bid-ask on each perp + (spot legs) pool fee on both swaps + a constant-product price-impact upper bound.
+4. Net APR = (gross hourly spread × hold − cost) ÷ hold × 8,760. Breakeven = cost ÷ gross hourly spread.
+5. Risk checks block thin markets, pairs that cannot pay back costs within the hold and spot legs with over 1% impact, and warn on crowded size, wide spreads and large basis. Drift is excluded after its April 2026 exploit.
 
----
+Every screen that shows CoinGecko data carries the attribution required by the CoinGecko attribution guide.
 
-## Quick Start
+## How Solana is used
 
-### For Users (Solana Devnet)
+- **Anchor program `janus_vault`** (`janus-program/`): one vault per stablecoin with a share mint, vault and insurance token accounts owned by PDAs; deposits mint shares at `total_assets / supply`; withdrawals burn shares and unlock after a delay; `harvest_yield` is keeper-only and sends the insurance cut on-chain; a devnet faucet mints 10,000 test tokens per wallet every 6 hours.
+- **Wallets**: Phantom, Solflare and any Wallet Standard wallet (Backpack) through the Solana wallet adapter. Users sign deposits, withdrawal requests, claims and faucet claims.
+- **Keeper**: signs `harvest_yield` with a key that can do nothing else.
+- **On-chain reads**: vault state, user positions (`getProgramAccounts` with memcmp filters on withdrawal requests) and a ledger decoded from Anchor events in transaction logs. No database.
 
-1. **Connect Wallet:** Open the Janus app, connect Phantom, Solflare, or Backpack, and switch your wallet to **Solana Devnet**.
-2. **Claim Devnet Tokens:** Grab Devnet SOL for gas and mint testnet USDC via the Circle Faucet (Solana Devnet) or the in-app Devnet faucet.
-3. **Deposit USDC/USDT:** Enter any amount, sign the Solana transaction, and receive `jUSDC` or `jUSDT` vault share tokens.
-4. **Earn & Withdraw:** The keeper bot monitors funding rates 24/7 and compounds yield into the vault. Request withdrawal anytime through the withdrawal queue.
+## Devnet: what is real and what is simulated
 
-### For Developers (Run Locally)
+- Real: CoinGecko market data, every transaction, every balance, the share price, the insurance cut, the ledger.
+- Simulated: the hedge legs. On devnet the keeper does not open positions on venues. It computes what the best pair passing every check would have earned on 80% of vault assets since the last harvest, at live rates with costs spread over the hold, and settles that amount on-chain. The route and gross spread are written into each harvest event.
+
+## Built during the hackathon (from 1 December 2026)
+
+Janus existed before as an Arc vault, and the `janus_vault` Anchor program was deployed to devnet in October. Everything below is new work for this hackathon:
+
+- The CoinGecko pricing engine: interval-normalised funding, perp-perp and spot-perp pairs, full round-trip costs, risk checks and tests (`lib/funding.ts`, `lib/server/coingecko.ts`, `tests/`).
+- Solana spot-leg sizing and hedge-risk analysis from CoinGecko on-chain pool data.
+- The keeper that picks pairs from that engine and settles on-chain (`lib/server/keeper.ts`, `/api/keeper/*`, the GitHub workflow).
+- The rebuilt Solana frontend wired to the program: Trade, Portfolio, Analytics, Ledger and Governance read and write the chain directly, with no sample data.
+- Server routes for market data, vault state and a ledger decoded from program events.
+
+## Run it
+
+Requires Node 20+.
 
 ```bash
-# 1. Clone the repo
-git clone https://github.com/AngelofDea1/Janus.git
-cd Janus
-
-# 2. Launch the Frontend (Next.js 16)
 cd janus-app
+cp .env.example .env.local   # add COINGECKO_API_KEY; RPC optional
 npm install
-cp .env.example .env.local   # Add your Solana Devnet RPC if needed
 npm run dev                  # http://localhost:3000
-
-# 3. Start the Automated Solana Keeper Bot
-cd ../janus-keeper
-npm install
-cp .env.example .env         # Add COINGECKO_API_KEY and SOLANA_RPC_URL
-node keeper.js               # Scans every 30s, serves API on http://localhost:3002
+npm test                     # funding maths
 ```
 
----
+Keeper (needs the keeper keypair registered in the program config):
 
-## Repository Structure
-
-```text
-JANUS/
-├── janus-program/           # Anchor smart contracts (Rust / Solana)
-│   ├── programs/janus-vault/src/lib.rs   # Vault deposits, jUSDC/jUSDT shares, harvest_yield, withdrawal queue
-│   ├── tests/               # Anchor integration tests
-│   └── deployment.devnet.json
-│
-├── janus-keeper/            # Automated Node.js Keeper Engine
-│   ├── keeper.js            # Multi-perp & CoinGecko scanner + Devnet execution loop
-│   └── executions.json      # Verified Solana Devnet transaction log
-│
-├── janus-app/               # Next.js 16 (Turbopack) Solana Frontend
-│   ├── app/                 # App Router (Trade, Portfolio, Analytics, Ledger, Docs, Blog)
-│   ├── components/          # Solana UI & Wallet Adapter components
-│   ├── hooks/               # Live on-chain vault & activity hooks (useJanusVault, useJanusActivity)
-│   └── lib/                 # Solana RPC client, Anchor IDL, Jupiter API
-│
-└── README.md                # Protocol documentation
+```bash
+npm run keeper:once           # one cycle
+npm run keeper -- --dry       # show what it would do, send nothing
+npm run keeper                # loop every 30 minutes
 ```
 
----
+End-to-end check against devnet with your own wallet (faucet, deposit, request, wait, claim):
 
-## Architecture
-
-```text
-+-----------------------------------+
-| Users                             | Deposit USDC/USDT, receive jUSDC/jUSDT shares
-+-----------------+-----------------+
-                  |
-                  v
-+-----------------------------------+
-| janus-vault (Anchor Program)      | Deployed on Solana Devnet
-| - Accepts SPL-USDC / SPL-USDT     | CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq
-| - Mints/burns share tokens        |
-| - Timelocked withdrawal queue     |
-| - 5% insurance fee accounting     |
-+-----------------+-----------------+
-                  |
-                  v
-+-----------------------------------+
-| Keeper Bot (Node.js)              | Runs every 30 seconds
-| 1. Fetch CoinGecko Derivatives    |
-| 2. Scan 10 Solana Perp/Spot venues|
-| 3. Detect delta-neutral spreads   |
-| 4. Execute harvest_yield on Devnet|
-| 5. Serve metrics on :3002         |
-+-----------------+-----------------+
-                  |
-                  v
-+-----------------------------------+
-| Solana Perp & Spot Venues         |
-| Drift, Jupiter Perps, Flash, Zeta |
-| Adrena, Mango, Raydium, Orca      |
-+-----------------------------------+
+```bash
+SMOKE_KEYPAIR=~/.config/solana/id.json npm run smoke:devnet
 ```
 
----
+## Deploy
 
-## Tech Stack
+1. Import the repo on Vercel with root directory `janus-app`.
+2. Set `COINGECKO_API_KEY`, `COINGECKO_API_PLAN`, `NEXT_PUBLIC_RPC_URL` (and optionally `SOLANA_RPC_URL`), `KEEPER_SECRET_KEY` and `CRON_SECRET`.
+3. Add repository secrets `JANUS_URL` and `CRON_SECRET` so `.github/workflows/keeper.yml` runs a keeper cycle every 30 minutes (Vercel Hobby crons run once a day).
 
-- **On-Chain Program:** Rust, Anchor Framework, SPL Token, Solana Devnet
-- **Keeper Bot:** Node.js, `@solana/web3.js`, `@coral-xyz/anchor`, CoinGecko Pro API
-- **Frontend:** Next.js 16 (Turbopack), React, TypeScript, TailwindCSS, `@solana/wallet-adapter-react`, Recharts
+## API
 
----
+| Route | Returns |
+|---|---|
+| `GET /api/market?notional=25000&hold=168` | Normalised quotes, ranked pairs, spot legs, venues and assumptions |
+| `GET /api/market/hedge?asset=SOL` | 30 days of hourly pool prices, volatility, max short-leg leverage |
+| `GET /api/vault` | Config, vaults, trailing APY, TVL history |
+| `GET /api/ledger?kind=YieldHarvested&user=<addr>` | Decoded program events |
+| `GET /api/keeper/status` | Keeper key, balances, rules and a dry run of the next cycle |
+| `POST /api/keeper/tick` | One keeper cycle (Bearer `CRON_SECRET`) |
+| `GET /api/health` | Which integrations are configured |
 
-## Long Tail Hackathon (Built from 1 Dec onwards)
+## Moving to mainnet
 
-### How CoinGecko API is Used
-- **Derivatives & Funding Benchmarks (`/api/v3/derivatives?include_tickers=unexpired`):** [janus-keeper/keeper.js](janus-keeper/keeper.js) queries CoinGecko Pro API (`pro-api.coingecko.com` with `x-cg-pro-api-key`) to fetch live perpetual funding rates, spot-perp basis, 24h volume, and open interest across global venues, benchmarking Solana perp spreads and attaching liquidity/risk metrics (`openInterestUsd`, `volume24hUsd`, `basisPct`) to every arbitrage opportunity.
-- **Token Metadata (`/api/v3/coins/markets`):** [janus-app/app/api/token-logos/route.ts](janus-app/app/api/token-logos/route.ts) fetches market metadata and token logos.
-- **Attribution:** Data is attributed as **Powered by CoinGecko** / **Data by Coingecko API**.
+The code is cluster-aware: set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta`, point the mints at Circle USDC and USDT, and the faucet disappears. Before real funds: venue adapters with trade-only keys (Pacifica, Hyperliquid first), USDC bridging for off-Solana venues, a Squads multisig with a timelock for admin and upgrade authority, an external audit and small caps raised in steps. See `SOLANA_BUILD_FRAMEWORK.md`.
 
-### How Solana is Used
-- **On-Chain Anchor Vault (`CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq`):** Deployed on **Solana Devnet** with `USDC`/`USDT` vaults, `jUSDC`/`jUSDT` share tokens, timelocked withdrawal queues, insurance fee accounting, and a public Devnet faucet.
-- **Automated Keeper:** Scans Solana perp and spot venues (including live Jupiter Perps `perps-api.jup.ag/v1/pool-info`) and executes `harvest_yield` on Solana Devnet with verifiable Solscan links.
-- **Wallet & Frontend:** Connects Phantom, Solflare, and Backpack wallets on Solana Devnet and reads live `totalAssets` and `apyPct` directly from the on-chain vault.
+## Repository
 
----
+```
+janus-app/       Next.js 16 app, API routes, keeper, tests
+janus-program/   Anchor program, IDL, devnet setup script
+.github/         Scheduled keeper workflow
+```
 
-## Security & Risk Management
-
-- **Non-Custodial Anchor Vault:** All deposits, share minting, and withdrawals are enforced on-chain by the Anchor program.
-- **Timelocked Withdrawal Queue:** Protects against flash-loan and share-inflation attacks.
-- **Insurance Fund:** 5% of harvested arbitrage yield is routed to the on-chain insurance fund; 0% management fee.
-- **Liquidity & Basis Checks:** Every opportunity is cross-checked against CoinGecko open interest and 24h volume before execution.
-- **Key Hygiene:** API keys and keeper keypairs are stored strictly in `.env` / `.env.local` and excluded via `.gitignore`.
-
----
-
-## Revenue Model
-
-- **Management Fee:** 0%
-- **Performance Fee:** 5% of generated arbitrage yield (routed to the Insurance Fund)
-- **Depositor Net Yield:** 95% of harvested yield auto-compounded into `jUSDC` / `jUSDT`
-
----
-
-## FAQ
-
-- **Is this audited?** Not yet; Janus is currently deployed on **Solana Devnet** for testing and hackathon evaluation.
-- **What is the minimum deposit?** No minimum on Devnet.
-- **How are yields generated?** By capturing funding rate and spot-perp basis spreads across Solana perpetual and spot venues with delta-neutral positions.
-
----
-
-## License
-
-MIT License.
+Yield is variable, can be negative and is not guaranteed. Not financial advice.

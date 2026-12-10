@@ -14,3 +14,8 @@ coverage.json
 
 video_demo_script.md
 hackathon_submission.md
+
+# old builds kept locally, not in the repo
+_archive/
+.vercel
+*.tgz

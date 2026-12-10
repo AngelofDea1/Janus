@@ -1,134 +1,94 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { ChevronDown, LogOut, CheckCircle2, Copy, ExternalLink, Wallet } from "lucide-react";
-import { getSolscanAddressUrl } from "@/lib/constants";
+import { WalletReadyState } from "@solana/wallet-adapter-base";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Copy, Check, LogOut, X, ArrowUpRight } from "lucide-react";
+import { shortAddr, explorerAddr } from "@/lib/config";
 
-export default function ConnectWallet() {
-  const [isOpen, setIsOpen] = useState(false);
+export default function ConnectWallet({ className = "" }: { className?: string }) {
+  const { wallets, select, connect, disconnect, publicKey, connected, connecting, wallet } = useWallet();
+  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
-  const { publicKey, connected, disconnect, wallet } = useWallet();
-  const { setVisible } = useWalletModal();
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
-    setMounted(true);
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setMenu(false);
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
   }, []);
-
-  const formatAddress = (addr: string | undefined) => {
-    if (!addr) return "";
-    return `${addr.substring(0, 4)}...${addr.substring(addr.length - 4)}`;
-  };
-
-  const handleCopy = () => {
-    if (!publicKey) return;
-    navigator.clipboard.writeText(publicKey.toBase58());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  // Close dropdown when clicking outside
+  // once a wallet is selected, connect
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [isOpen]);
+    if (wallet && !connected && !connecting && open) connect().then(() => setOpen(false)).catch(() => {});
+  }, [wallet]); // eslint-disable-line
 
-  if (!mounted) {
-    return <div className="w-36 h-10 bg-white/5 animate-pulse rounded-full border border-white/10" />;
-  }
+  if (!mounted) return <div className={`h-10 w-36 rounded-full bg-white/5 ${className}`} />;
 
-  // Not connected state -> triggers the Solana Wallet Adapter Modal
-  if (!connected || !publicKey) {
+  const base = "h-10 px-5 rounded-full text-sm font-semibold transition-colors";
+
+  if (connected && publicKey) {
+    const a = publicKey.toBase58();
     return (
-      <button
-        onClick={() => setVisible(true)}
-        className="flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-purple-600 via-indigo-600 to-emerald-500 hover:opacity-90 text-white font-medium text-sm transition-all duration-200 shadow-lg shadow-purple-500/20 active:scale-95"
-      >
-        <Wallet className="w-4 h-4" />
-        <span>Connect Solana</span>
-      </button>
+      <div className={`relative ${className}`} ref={ref}>
+        <button onClick={() => setMenu(!menu)} className={`${base} bg-white/[0.06] hover:bg-white/10 border border-borderLine flex items-center gap-2 num`}>
+          {wallet?.adapter.icon && /* eslint-disable-next-line @next/next/no-img-element */ <img src={wallet.adapter.icon} alt="" className="w-4 h-4 rounded" />}
+          {shortAddr(a)}
+        </button>
+        {menu && (
+          <div className="absolute right-0 mt-3 w-60 rounded-2xl bg-panel border border-borderLine p-2 shadow-2xl shadow-black/60 z-50">
+            <button onClick={() => { navigator.clipboard.writeText(a); setCopied(true); setTimeout(() => setCopied(false), 1200); }} className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm hover:bg-white/5">
+              {copied ? "Copied" : "Copy address"} {copied ? <Check className="w-4 h-4 text-accent" /> : <Copy className="w-4 h-4 text-muted" />}
+            </button>
+            <a href={explorerAddr(a)} target="_blank" rel="noreferrer" className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm hover:bg-white/5">
+              View on Solscan <ArrowUpRight className="w-4 h-4 text-muted" />
+            </a>
+            <button onClick={() => { disconnect(); setMenu(false); }} className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-foreground hover:bg-white/5">
+              Disconnect <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
 
-  const base58 = publicKey.toBase58();
+  const installed = wallets.filter((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
+  const others = wallets.filter((w) => !installed.includes(w));
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/60 hover:border-zinc-500 text-zinc-100 font-mono text-sm transition-all shadow-sm"
-      >
-        {wallet?.adapter.icon ? (
-          <img
-            src={wallet.adapter.icon}
-            alt={wallet.adapter.name}
-            className="w-5 h-5 rounded-full object-contain"
-          />
-        ) : (
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-        )}
-        <span>{formatAddress(base58)}</span>
-        <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 bg-zinc-900/95 backdrop-blur-xl border border-zinc-800 rounded-2xl shadow-2xl p-3 z-50 animate-in fade-in zoom-in-95 duration-150">
-          <div className="px-2 py-2 border-b border-zinc-800/80 mb-2">
-            <div className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Connected Solana Wallet</div>
-            <div className="font-mono text-sm text-zinc-200 break-all mt-1">{formatAddress(base58)}</div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <button
-              onClick={handleCopy}
-              className="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                {copied ? "Copied!" : "Copy Address"}
-              </span>
-            </button>
-
-            <a
-              href={getSolscanAddressUrl(base58)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs text-zinc-300 hover:bg-zinc-800/80 hover:text-white transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <ExternalLink className="w-4 h-4" />
-                View on Solscan
-              </span>
-            </a>
-
-            <button
-              onClick={() => {
-                disconnect();
-                setIsOpen(false);
-              }}
-              className="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors mt-1"
-            >
-              <span className="flex items-center gap-2">
-                <LogOut className="w-4 h-4" />
-                Disconnect
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    <>
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog.Trigger asChild>
+          <button className={`${base} bg-accent text-white hover:bg-accentHover ${className}`}>{connecting ? "Connecting…" : "Connect wallet"}</button>
+        </Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm" />
+          <Dialog.Content className="fixed z-[101] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-sm rounded-3xl bg-panel border border-borderLine p-5 outline-none">
+            <div className="flex items-center justify-between mb-4">
+              <Dialog.Title className="font-heading font-bold text-lg">Connect a wallet</Dialog.Title>
+              <Dialog.Close className="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center" aria-label="Close"><X className="w-4 h-4" /></Dialog.Close>
+            </div>
+            <Dialog.Description className="sr-only">Choose a Solana wallet</Dialog.Description>
+            <div className="space-y-2">
+              {[...installed, ...others].map((w) => {
+                const ok = installed.includes(w);
+                return (
+                  <button key={w.adapter.name} onClick={() => (ok ? select(w.adapter.name) : window.open(w.adapter.url, "_blank"))}
+                    className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-borderLine transition-colors text-left">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={w.adapter.icon} alt="" className="w-9 h-9 rounded-xl" />
+                    <span className="font-semibold flex-1">{w.adapter.name}</span>
+                    <span className="text-xs text-muted">{ok ? "Detected" : "Install"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
   );
 }

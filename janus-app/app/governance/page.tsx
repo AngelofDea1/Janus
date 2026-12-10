@@ -1,66 +1,95 @@
 "use client";
 
-import React, { useState } from "react";
-import GovernancePanel from "@/components/GovernancePanel";
-import InsuranceFundDisplay from "@/components/InsuranceFundDisplay";
-import WithdrawalQueue from "@/components/WithdrawalQueue";
-import AuditTrail from "@/components/AuditTrail";
-import { Shield, Lock, Clock, FileSpreadsheet } from "lucide-react";
+import React from "react";
+import { ArrowUpRight, Check } from "lucide-react";
+import { Card, ErrorState, PageHeader, PageShell, Row, SectionTitle, Skeleton, StatCell, StatRow } from "@/components/ui/kit";
+import { useLedger, useProtocol } from "@/lib/hooks";
+import { explorerAddr, explorerTx, PROGRAM_ID, shortAddr } from "@/lib/config";
+import { amount, duration, timeAgo, usd } from "@/lib/format";
+
+const ROADMAP = [
+  { done: true, t: "Program deployed on Solana devnet" },
+  { done: true, t: "Keeper limited to harvests; cannot move user funds" },
+  { done: true, t: "Pause leaves withdrawals and claims working" },
+  { done: false, t: "Admin moved to a Squads multisig with a 24h timelock" },
+  { done: false, t: "Upgrade authority moved to the multisig" },
+  { done: false, t: "External audit and public bug bounty before mainnet" },
+];
 
 export default function GovernancePage() {
-  const [activeTab, setActiveTab] = useState<"overview" | "insurance" | "withdrawals" | "audit">("overview");
-  const [mounted, setMounted] = useState(false);
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) {
-    return (
-      <div className="relative min-h-screen bg-background py-32 flex justify-center px-4">
-        <div className="w-full max-w-6xl space-y-8 animate-pulse mt-12">
-          <div className="h-12 w-64 bg-black/5 dark:bg-white/5 rounded-2xl" />
-          <div className="h-16 w-full bg-panel border border-borderLine rounded-2xl" />
-          <div className="h-96 w-full bg-panel border border-borderLine rounded-3xl" />
-        </div>
-      </div>
-    );
-  }
+  const { data, error, reload } = useProtocol();
+  const admin = useLedger({ kind: "AdminAction" });
 
   return (
-    <div className="relative min-h-screen bg-background transition-colors py-32 overflow-hidden flex justify-center">
-      
-      {/* Background Mesh */}
-      <div className="absolute top-[20%] left-[10%] w-[35%] h-[40%] rounded-full bg-accent/5 dark:bg-accent/10 blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[10%] right-[10%] w-[30%] h-[40%] rounded-full bg-emerald-500/5 dark:bg-emerald-500/10 blur-[100px] pointer-events-none" />
+    <PageShell wide>
+      <PageHeader title="Governance" sub="Who controls Janus, read live from the program. Nothing on this page is a sample." />
+      {!data ? (error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <Skeleton className="h-64 rounded-3xl" />) : (
+        <>
+          <StatRow cols={3}>
+            <StatCell label="Status" value={data.config.paused ? "Paused" : "Live"} />
+            <StatCell label="Insurance cut" value={`${data.config.insuranceFeeBps / 100}%`} hint="of each harvest" />
+            <StatCell label="Insurance fund" value={usd(data.insurance)} />
+          </StatRow>
 
-      <div className="relative z-10 w-full max-w-6xl px-4 md:px-6">
-        
-        {/* Header Section */}
-        <div className="mb-12">
-          <h1 className="text-4xl sm:text-5xl font-heading font-extrabold tracking-tight text-foreground mb-4">
-            Governance & Risk
-          </h1>
-          <p className="text-lg text-slate-500 dark:text-slate-400 font-medium max-w-2xl leading-relaxed">
-            Institutional-grade depositor protection. Powered by timelocked multi-sigs, withdrawal delays, capital caps, and dedicated insurance funds.
-          </p>
-        </div>
+          <SectionTitle>Roles</SectionTitle>
+          <Card className="px-5 py-2">
+            <dl className="divide-y divide-borderLine">
+              <Row k="Program" v={<Addr a={PROGRAM_ID.toBase58()} />} />
+              <Row k="Admin" v={<Addr a={data.config.admin} />} hint="Can pause, change the keeper, fee, cap and delay" />
+              <Row k="Keeper" v={<Addr a={data.config.keeper} />} hint="Can only call harvest_yield" />
+            </dl>
+          </Card>
+          <p className="mt-3 text-xs text-muted text-center">On devnet the admin is a single key. It moves to a Squads multisig before mainnet.</p>
 
-        {/* Floating Glassmorphic Container */}
-        <div className="bg-panel border border-borderLine rounded-[32px] p-6 md:p-10 shadow-premium dark:shadow-premium-dark backdrop-blur-xl">
-          
-          {/* Coming Soon Message */}
-          <div className="flex flex-col items-center justify-center py-24 text-center">
-            <Lock className="w-16 h-16 text-slate-700 dark:text-slate-300 mb-6" />
-            <h2 className="text-3xl font-heading font-bold text-foreground mb-4">Governance is Coming Soon</h2>
-            <p className="text-slate-500 max-w-md">
-              Full decentralization and SPL governance controls will be activated following the official launch on the Solana Mainnet.
-            </p>
+          <SectionTitle>Vault parameters</SectionTitle>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {data.vaults.map((v) => (
+              <Card key={v.symbol} className="px-5 py-2">
+                <div className="pt-3 pb-1 font-heading font-bold">{v.symbol} vault</div>
+                <dl className="divide-y divide-borderLine">
+                  <Row k="Deposit cap" v={`${amount(v.cap, 0)} ${v.symbol}`} />
+                  <Row k="Withdrawal delay" v={duration(v.withdrawalDelay * 1000)} />
+                  <Row k="Pending withdrawals" v={`${amount(v.pending)} ${v.symbol}`} />
+                  <Row k="Insurance account" v={<Addr a={v.insuranceTokens} />} />
+                  <Row k="Insurance balance" v={`${amount(v.insuranceBalance, 4)} ${v.symbol}`} />
+                </dl>
+              </Card>
+            ))}
           </div>
 
-        </div>
+          <SectionTitle>Path to mainnet</SectionTitle>
+          <Card className="p-5">
+            <ul className="space-y-3">
+              {ROADMAP.map((r) => (
+                <li key={r.t} className="flex gap-3 text-sm">
+                  <span className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center ${r.done ? "bg-accent text-white" : "border border-borderLine"}`} aria-label={r.done ? "Done" : "Not yet"}>
+                    {r.done && <Check className="w-3 h-3" />}
+                  </span>
+                  <span className={r.done ? "" : "text-muted"}>{r.t}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
 
-      </div>
-    </div>
+          <SectionTitle>Admin actions</SectionTitle>
+          <Card className="overflow-hidden">
+            {!admin.data ? <div className="p-5"><Skeleton className="h-12" /></div> : admin.data.events.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-muted text-center">No admin actions in recent history.</p>
+            ) : admin.data.events.map((e) => (
+              <a key={e.sig} href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine text-sm hover:bg-white/[0.02]">
+                <span>{e.kind === "AdminAction" ? e.action : e.kind}</span>
+                <span className="flex items-center gap-2 text-muted num">{timeAgo(e.ts)} <ArrowUpRight className="w-4 h-4" /></span>
+              </a>
+            ))}
+          </Card>
+        </>
+      )}
+    </PageShell>
   );
 }
+
+const Addr = ({ a }: { a: string }) => (
+  <a href={explorerAddr(a)} target="_blank" rel="noreferrer" className="addr inline-flex items-center gap-1 hover:text-foreground text-foreground/90">
+    {shortAddr(a, 6)} <ArrowUpRight className="w-3.5 h-3.5 text-muted" />
+  </a>
+);

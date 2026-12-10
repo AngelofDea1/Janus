@@ -1,241 +1,138 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useWallet } from "@solana/wallet-adapter-react";
-import {
-  Wallet,
-  ArrowUpRight,
-  ExternalLink,
-  Loader2,
-  TrendingUp,
-  ShieldCheck,
-  CheckCircle2
-} from "lucide-react";
+import React, { useState } from "react";
 import Link from "next/link";
-import AssetLogo from "@/components/AssetLogo";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
+import { ArrowUpRight, Loader2 } from "lucide-react";
 import ConnectWallet from "@/components/ConnectWallet";
-import { getSolscanAddressUrl, getSolscanTxUrl, JANUS_VAULT_PDA, SOLANA_NETWORK } from "@/lib/constants";
+import { ASSETS, explorerTx, type AssetSymbol } from "@/lib/config";
+import { instructions } from "@/lib/vault";
+import { useLedger, useNow, useProtocol, useSend, useUserVault } from "@/lib/hooks";
+import { amount, duration, pct, timeAgo } from "@/lib/format";
+import { btnPrimary, Card, Empty, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
 
-interface ExecutionItem {
-  id: string;
-  signature?: string;
-  asset: string;
-  route: string;
-  spread: string;
-  volume: number;
-  yieldAmount: number;
-  status: string;
-  timestamp: number;
-  blockTime: string;
-}
+const SYMBOLS = ["USDC", "USDT"] as const;
 
-export default function PortfolioDashboard() {
+export default function PortfolioPage() {
+  const { connection } = useConnection();
   const { publicKey, connected } = useWallet();
-  const [mounted, setMounted] = useState(false);
-  const [userShares, setUserShares] = useState(0);
-  const [usdcBalance, setUsdcBalance] = useState(2500);
-  const [history, setHistory] = useState<ExecutionItem[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(true);
-
-  const base58 = publicKey?.toBase58();
-
-  useEffect(() => {
-    setMounted(true);
-    if (typeof window !== "undefined" && base58) {
-      const savedShares = localStorage.getItem(`janus_shares_${base58}`);
-      if (savedShares) setUserShares(parseFloat(savedShares));
-      const savedUsdc = localStorage.getItem(`janus_usdc_${base58}`);
-      if (savedUsdc) setUsdcBalance(parseFloat(savedUsdc));
-    }
-  }, [base58]);
-
-  // Fetch recent executions
-  useEffect(() => {
-    async function loadExecutions() {
-      try {
-        const res = await fetch('/api/executions');
-        const json = await res.json();
-        if (json.success && Array.isArray(json.executions)) {
-          setHistory(json.executions.slice(0, 8));
-        }
-      } catch (e) {
-        console.warn("Failed to load executions:", e);
-      } finally {
-        setLoadingHistory(false);
-      }
-    }
-    loadExecutions();
-  }, []);
-
-  if (!mounted) {
-    return (
-      <div className="min-h-screen bg-background py-32 flex justify-center px-4">
-        <div className="w-full max-w-5xl space-y-6 animate-pulse">
-          <div className="h-10 w-48 bg-white/5 rounded-2xl" />
-          <div className="h-44 w-full bg-panel border border-borderLine rounded-3xl" />
-        </div>
-      </div>
-    );
-  }
+  const [symbol, setSymbol] = useState<AssetSymbol>("USDC");
+  const protocol = useProtocol();
+  const user = useUserVault(symbol);
+  const history = useLedger({ user: publicKey?.toBase58() });
+  const { send, busy } = useSend();
+  const now = useNow(1000);
 
   if (!connected || !publicKey) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center pt-32 pb-24 px-4">
-        <div className="bg-panel border border-borderLine rounded-3xl p-10 shadow-premium dark:shadow-premium-dark backdrop-blur-xl text-center max-w-md w-full">
-          <div className="w-16 h-16 rounded-full bg-purple-500/10 border border-purple-500/20 flex items-center justify-center mx-auto mb-6">
-            <Wallet className="w-8 h-8 text-purple-400" />
-          </div>
-          <h2 className="text-2xl font-bold font-heading mb-2">Connect Solana Wallet</h2>
-          <p className="text-slate-500 text-sm mb-6">
-            Connect your Phantom, Solflare, or Backpack wallet to inspect your Solana vault positions and yield.
-          </p>
-          <div className="flex justify-center">
-            <ConnectWallet />
-          </div>
-        </div>
-      </div>
+      <PageShell>
+        <PageHeader title="Portfolio" sub="Your position, earnings and withdrawal queue." />
+        <Card><Empty title="No wallet connected" body="Connect to see your balance, earnings and exits." action={<ConnectWallet />} /></Card>
+      </PageShell>
     );
   }
 
-  const estimatedAPY = 38.6;
-  const portfolioValueUsd = userShares * 1.0;
-  const dailyYield = (portfolioValueUsd * (estimatedAPY / 100)) / 365;
-  const monthlyYield = dailyYield * 30;
+  const a = ASSETS[symbol];
+  const vault = protocol.data?.vaults.find((v) => v.symbol === symbol);
+  const price = vault?.sharePrice ?? 1;
+  const d = user.data;
+  const value = (d?.shares ?? 0) * price;
+
+  // Cost basis from this wallet's on-chain history for this vault
+  const mine = (history.data?.events ?? []).filter((e) => "vault" in e && e.vault === vault?.address);
+  const deposited = mine.filter((e) => e.kind === "Deposited").reduce((s, e) => s + (e as { assets: number }).assets, 0);
+  const requested = mine.filter((e) => e.kind === "WithdrawalRequested").reduce((s, e) => s + (e as { assets: number }).assets, 0);
+  const earned = value + requested - deposited;
+  const daily = vault && vault.apyPct > 0 ? (value * vault.apyPct) / 100 / 365 : 0;
+
+  const open = d?.requests.filter((r) => !r.completed) ?? [];
+  const done = d?.requests.filter((r) => r.completed) ?? [];
+
+  const claim = async (address: string, assets: number) => {
+    const sig = await send("Claim", () => instructions.completeWithdrawal(connection, publicKey, symbol, new PublicKey(address)), `Claimed ${amount(assets)} ${symbol}`);
+    if (sig) { user.reload(); protocol.reload(); history.reload(); }
+  };
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground py-24 px-4 flex justify-center">
-      <div className="w-full max-w-5xl">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center pb-6 mb-8 border-b border-borderLine gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-3xl md:text-4xl font-extrabold font-heading text-foreground">
-                Your Solana Portfolio
-              </h1>
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                {SOLANA_NETWORK === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet'}
-              </span>
-            </div>
-            <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-              Active capital, automated delta-neutral yield, and trade executions.
-            </p>
-          </div>
+    <PageShell>
+      <PageHeader title="Portfolio" sub="Your position in the Janus vault, read live from Solana." />
+      <div className="flex justify-center mb-6"><Toggle label="Vault asset" value={symbol} options={SYMBOLS} onChange={setSymbol} /></div>
 
-          <Link
-            href="/app"
-            className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-accent text-white font-bold text-sm shadow-lg shadow-accent/20 hover:opacity-90 active:scale-95 transition-all"
-          >
-            <span>Deposit / Withdraw</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </Link>
-        </div>
+      {!d ? <Skeleton className="h-24 rounded-3xl" /> : (
+        <StatRow cols={3}>
+          <StatCell label={`Value (${symbol})`} value={amount(value)} />
+          <StatCell label="Earned" value={history.data ? `${earned >= 0 ? "" : "-"}${amount(Math.abs(earned), 4)}` : "…"} hint={deposited ? undefined : "No deposits found"} />
+          <StatCell label={a.share} value={amount(d.shares, 4)} />
+        </StatRow>
+      )}
+      {daily > 0 && <p className="mt-3 text-center text-xs text-muted num">About {amount(daily, 4)} {symbol} a day at the trailing {pct(vault!.apyPct)} APY. Yield is variable.</p>}
 
-        {/* Portfolio Value Summary Card */}
-        <div className="bg-panel border border-borderLine rounded-[32px] p-6 sm:p-8 mb-8 shadow-premium dark:shadow-premium-dark backdrop-blur-xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-accent/10 rounded-full blur-3xl -z-10" />
-          
-          <div className="text-xs font-mono font-semibold text-slate-400 uppercase tracking-widest mb-1">
-            Total Vault Position Value
-          </div>
-          <div className="text-4xl sm:text-5xl font-heading font-extrabold text-foreground tracking-tight">
-            ${portfolioValueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-sm font-mono text-slate-400 font-normal">USDC</span>
-          </div>
+      {d && d.shares === 0 && open.length === 0 && done.length === 0 && (
+        <Card className="mt-8"><Empty title="No position yet" body={`Deposit ${symbol} to start earning the funding spread.`} action={<Link href="/app" className={btnPrimary}>Open Trade</Link>} /></Card>
+      )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-borderLine/50 text-xs">
-            <div>
-              <div className="text-slate-500 uppercase font-mono tracking-wider">Vault Shares</div>
-              <div className="font-mono text-foreground font-bold text-base mt-0.5">{userShares.toFixed(2)} jUSDC</div>
-            </div>
-            <div>
-              <div className="text-slate-500 uppercase font-mono tracking-wider">Projected APY</div>
-              <div className="font-mono text-emerald-400 font-bold text-base mt-0.5">+{estimatedAPY}%</div>
-            </div>
-            <div>
-              <div className="text-slate-500 uppercase font-mono tracking-wider">Est. 24h Yield</div>
-              <div className="font-mono text-foreground font-bold text-base mt-0.5">+${dailyYield.toFixed(4)}</div>
-            </div>
-            <div>
-              <div className="text-slate-500 uppercase font-mono tracking-wider">Est. 30d Yield</div>
-              <div className="font-mono text-accent font-bold text-base mt-0.5">+${monthlyYield.toFixed(2)}</div>
-            </div>
+      {open.length > 0 && (
+        <>
+          <SectionTitle>Withdrawal queue</SectionTitle>
+          <div className="space-y-3">
+            {open.map((r) => {
+              const left = r.unlockTime - now, ready = left <= 0;
+              const total = Math.max(1, r.unlockTime - r.requestTime);
+              const progress = Math.min(100, Math.max(0, ((total - left) / total) * 100));
+              return (
+                <Card key={r.address} className="p-5">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="font-heading font-bold text-lg num">{amount(r.assets)} {symbol}</div>
+                      <div className="text-xs text-muted num">Request #{r.id} · {amount(r.shares, 4)} {a.share} burned</div>
+                    </div>
+                    <button disabled={!ready || !!busy} onClick={() => claim(r.address, r.assets)} className={`${btnPrimary} !h-11 !px-6 shrink-0`}>
+                      {busy === "Claim" ? <Loader2 className="w-4 h-4 animate-spin" /> : ready ? "Claim" : duration(left)}
+                    </button>
+                  </div>
+                  <div className="mt-4 h-1.5 rounded-full bg-white/10 overflow-hidden" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100} aria-label="Time until claim">
+                    <div className="h-full bg-accent transition-[width] duration-1000" style={{ width: `${progress}%` }} />
+                  </div>
+                </Card>
+              );
+            })}
           </div>
-        </div>
+        </>
+      )}
 
-        {/* Recent Automated Arbitrage Trades */}
-        <div className="bg-panel border border-borderLine rounded-[32px] p-6 sm:p-8 shadow-premium dark:shadow-premium-dark backdrop-blur-xl">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h3 className="font-heading font-bold text-xl text-foreground">Recent Protocol Arbitrage</h3>
-              <p className="text-slate-500 text-xs mt-0.5">Automated basis and perpetual trades executed on Solana Devnet.</p>
-            </div>
-            <a
-              href={getSolscanAddressUrl(base58 || '')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 transition-colors font-mono"
-            >
-              <span>View Solscan</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
+      {done.length > 0 && (
+        <>
+          <SectionTitle>Claimed</SectionTitle>
+          <Card className="overflow-hidden">
+            {done.map((r) => (
+              <div key={r.address} className="flex justify-between px-5 py-4 border-b last:border-b-0 border-borderLine text-sm">
+                <span className="text-muted num">#{r.id} · {new Date(r.requestTime).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+                <span className="font-semibold num">{amount(r.assets)} {symbol}</span>
+              </div>
+            ))}
+          </Card>
+        </>
+      )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-borderLine text-slate-500 uppercase tracking-wider font-semibold">
-                  <th className="py-3">Asset</th>
-                  <th className="py-3">Route</th>
-                  <th className="py-3 text-right">Spread</th>
-                  <th className="py-3 text-right">Yield</th>
-                  <th className="py-3 text-right">Solscan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-borderLine/50">
-                {loadingHistory ? (
-                  Array.from({ length: 4 }).map((_, i) => (
-                    <tr key={i} className="animate-pulse">
-                      <td className="py-3"><div className="h-4 w-12 bg-slate-800 rounded" /></td>
-                      <td className="py-3"><div className="h-4 w-32 bg-slate-800 rounded" /></td>
-                      <td className="py-3"><div className="h-4 w-12 bg-slate-800 rounded ml-auto" /></td>
-                      <td className="py-3"><div className="h-4 w-12 bg-slate-800 rounded ml-auto" /></td>
-                      <td className="py-3"><div className="h-4 w-16 bg-slate-800 rounded ml-auto" /></td>
-                    </tr>
-                  ))
-                ) : history.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-500">
-                      No executions recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  history.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-800/20 transition-colors">
-                      <td className="py-3 font-bold text-foreground flex items-center gap-2">
-                        <AssetLogo asset={tx.asset} size={18} />
-                        {tx.asset}
-                      </td>
-                      <td className="py-3 text-slate-400 font-mono text-[11px]">{tx.route}</td>
-                      <td className="py-3 text-right font-mono text-emerald-400 font-bold">{tx.spread}</td>
-                      <td className="py-3 text-right font-mono text-foreground">${tx.yieldAmount.toFixed(4)}</td>
-                      <td className="py-3 text-right">
-                        <a
-                          href={getSolscanTxUrl(tx.signature || tx.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-purple-400 hover:text-purple-300"
-                        >
-                          <span>{tx.id.substring(0, 6)}...</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
+      {mine.length > 0 && (
+        <>
+          <SectionTitle>Activity</SectionTitle>
+          <Card className="overflow-hidden">
+            {mine.slice(0, 12).map((e) => (
+              <a key={e.sig + e.kind} href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine text-sm hover:bg-white/[0.02]">
+                <span>{e.kind === "Deposited" ? "Deposit" : e.kind === "WithdrawalRequested" ? "Withdrawal requested" : "Claimed"}</span>
+                <span className="flex items-center gap-3 text-muted num">
+                  {"assets" in e && <span className="text-foreground font-medium">{amount(e.assets)} {symbol}</span>}
+                  <span className="hidden sm:inline">{timeAgo(e.ts)}</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </span>
+              </a>
+            ))}
+          </Card>
+        </>
+      )}
+      {user.error && <p className="mt-6 text-center text-xs text-muted">{user.error}</p>}
+    </PageShell>
   );
 }
