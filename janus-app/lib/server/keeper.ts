@@ -77,8 +77,10 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
   const market = await getMarket();
   // only venues whose settlement interval and fees are confirmed
   const pick = market.opportunities.find((o) => o.tradable && o.verified && o.netAprPct >= KEEPER_RULES.minNetAprPct);
-  // hold the pick's Pacifica leg as a real position (testnet by default); with no pick, hold nothing
-  res.hedge = await syncHedge(pick ?? null, dryRun);
+  // hold the pick's Pacifica leg as a real position (testnet by default), sized to the same deployed capital the
+  // harvest maths uses; with no pick, hold nothing
+  const tvls = await Promise.all(ASSET_LIST.map((a) => fetchVault(conn, a.symbol).then((v) => v?.tvl ?? 0).catch(() => 0)));
+  res.hedge = await syncHedge(pick ?? null, dryRun, tvls.reduce((s, x) => s + x, 0) * KEEPER_RULES.deployRatio);
   if (!pick) { res.notes.push("No pair on a verified Solana venue clears the risk checks and the minimum net APR right now"); return res; }
   res.pick = { route: routeLabel(pick), asset: pick.asset, type: pick.type, grossAprPct: pick.grossAprPct, netAprPct: pick.netAprPct, breakevenHours: pick.breakevenHours };
 

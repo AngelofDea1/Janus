@@ -30,10 +30,10 @@ Events: `Deposited`, `WithdrawalRequested`, `WithdrawalCompleted`, `YieldHarvest
 
 ## Build and test
 
-Requires Rust, the Solana CLI and Anchor 0.32.1.
+Requires Rust and the Solana CLI (Agave 2.3) with SBF platform tools v1.52; Anchor 0.32.1 for `anchor build`/`deploy`. CI runs exactly this on every push (`.github/workflows/ci.yml`, job `program`): 16 end-to-end checks covering deposits, share price, keeper-only harvests, the insurance cut, timelocked withdrawals, ownership checks, pause and the vault cap.
 
 ```bash
-anchor build
+cargo-build-sbf --tools-version v1.52 --manifest-path programs/janus-vault/Cargo.toml --sbf-out-dir target/deploy   # or: anchor build
 # local validator test
 solana-test-validator --reset --bpf-program CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq target/deploy/janus_vault.so
 npm install && RPC_URL=http://127.0.0.1:8899 npm test

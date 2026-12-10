@@ -42,7 +42,7 @@ export function fallbackLogo(asset: string, kind: AssetKind): string | null {
 const NAMES: Record<string, string> = {
   XAU: "Gold", GOLD: "Gold", XAG: "Silver", SILVER: "Silver", XPT: "Platinum", PLATINUM: "Platinum", XPD: "Palladium", PALLADIUM: "Palladium",
   XCU: "Copper", COPPER: "Copper", WTI: "WTI crude oil", WTIOIL: "WTI crude oil", CL: "WTI crude oil", USOIL: "WTI crude oil", BZ: "Brent crude oil", BRENT: "Brent crude oil", UKOIL: "Brent crude oil",
-  NATGAS: "Natural gas", NG: "Natural gas", SP500: "S&P 500", US500: "S&P 500", SPX: "S&P 500", NAS100: "Nasdaq 100", US100: "Nasdaq 100", TLT: "20+ year Treasuries", SAMSUNG: "Samsung Electronics", SKHYNIX: "SK hynix", SPACEX: "SpaceX",
+  NATGAS: "Natural gas", NG: "Natural gas", SP500: "S&P 500", US500: "S&P 500", SPX: "S&P 500", NAS100: "Nasdaq 100", US100: "Nasdaq 100", TLT: "20+ year Treasuries", SAMSUNG: "Samsung Electronics", SKHYNIX: "SK hynix", SPACEX: "SpaceX", BABA: "Alibaba", CRDO: "Credo Technology", URNM: "Sprott Uranium Miners ETF",
 };
 const CCY: Record<string, string> = { EUR: "Euro", GBP: "British pound", JPY: "Japanese yen", AUD: "Australian dollar", NZD: "New Zealand dollar", CHF: "Swiss franc", CAD: "Canadian dollar", MXN: "Mexican peso", USD: "US dollar" };
 

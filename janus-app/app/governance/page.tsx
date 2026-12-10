@@ -41,7 +41,7 @@ export default function GovernancePage() {
               <Row k="Keeper" v={<Addr a={data.config.keeper} />} hint="Can only call harvest_yield" />
             </dl>
           </Card>
-          <p className="mt-3 text-xs text-muted text-center">On devnet the admin is a single key. It moves to a Squads multisig before mainnet.</p>
+          
 
           <SectionTitle>Vault parameters</SectionTitle>
           <div className="grid sm:grid-cols-2 gap-3">

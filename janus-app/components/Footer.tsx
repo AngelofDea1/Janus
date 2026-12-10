@@ -60,7 +60,7 @@ export default function Footer() {
 
       <div className="border-t border-borderLine">
         <div className="max-w-5xl mx-auto px-6 py-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-muted text-center md:text-left">
-          <span>© 2026 Janus. Runs on Solana devnet. Yield is variable, can be negative and is not guaranteed. Not financial advice.</span>
+          <span>© 2026 Janus · Solana devnet</span>
           <CoinGeckoCredit />
         </div>
       </div>

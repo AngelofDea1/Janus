@@ -21,3 +21,49 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  # Builds the Anchor program to SBF and runs its end-to-end tests (deposit, harvest, insurance cut,
+  # timelocked withdrawal, access control, pause, cap) on a local validator.
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: janus-program
+    env:
+      AGAVE_VERSION: v2.3.13
+      PLATFORM_TOOLS: v1.52
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: janus-program/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/solana
+            ~/.cache/solana
+            ~/.cargo/registry
+            janus-program/target/release
+            janus-program/target/sbpf*
+          key: solana-${{ env.AGAVE_VERSION }}-${{ env.PLATFORM_TOOLS }}-${{ hashFiles('janus-program/Cargo.lock') }}
+      - name: Install Agave
+        run: |
+          [ -x ~/.local/share/solana/install/active_release/bin/solana ] || sh -c "$(curl -sSfL https://release.anza.xyz/${AGAVE_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: Install SBF platform tools
+        run: |
+          if [ ! -x ~/.cache/solana/${PLATFORM_TOOLS}/platform-tools/rust/bin/cargo ]; then
+            mkdir -p ~/.cache/solana/${PLATFORM_TOOLS}/platform-tools
+            curl -sSfL https://github.com/anza-xyz/platform-tools/releases/download/${PLATFORM_TOOLS}/platform-tools-linux-x86_64.tar.bz2 | tar -xj -C ~/.cache/solana/${PLATFORM_TOOLS}/platform-tools
+          fi
+      - name: Build program
+        run: cargo-build-sbf --tools-version ${PLATFORM_TOOLS} --manifest-path programs/janus-vault/Cargo.toml --sbf-out-dir target/deploy
+      - run: npm ci
+      - name: Test on a local validator
+        run: |
+          solana-test-validator --reset --quiet --ledger /tmp/ledger --bpf-program CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq target/deploy/janus_vault.so &
+          for i in $(seq 1 60); do solana -u http://127.0.0.1:8899 cluster-version && break; sleep 2; done
+          RPC_URL=http://127.0.0.1:8899 npm test

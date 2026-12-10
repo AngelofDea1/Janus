@@ -69,7 +69,7 @@ export default function PortfolioPage() {
           <StatCell label={a.share} value={amount(d.shares, 4)} />
         </StatRow>
       )}
-      {daily > 0 && <p className="mt-3 text-center text-xs text-muted num">About {amount(daily, 4)} {symbol} a day at the trailing {pct(vault!.apyPct)} APY. Yield is variable.</p>}
+      {daily > 0 && <p className="mt-3 text-center text-xs text-muted num">About {amount(daily, 4)} {symbol} a day at the trailing {pct(vault!.apyPct)} APY.</p>}
 
       {d && d.shares === 0 && open.length === 0 && done.length === 0 && (
         <Card className="mt-8"><Empty title="No position yet" body={`Deposit ${symbol} to start earning the funding spread.`} action={<Link href="/app" className={btnPrimary}>Open Trade</Link>} /></Card>

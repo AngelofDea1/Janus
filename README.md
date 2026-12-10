@@ -10,6 +10,15 @@ Janus is a stablecoin vault. It shorts perpetuals on Solana perp DEXes where fun
 - **Program:** [`CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq`](https://solscan.io/account/CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq?cluster=devnet)
 - **Track:** Long Tail, Trading & Financial Markets with CoinGecko Data
 
+## Try it in two minutes (no install)
+
+1. Open [janushq.xyz/analytics](https://janushq.xyz/analytics). The monitor ranks every token on Solana perp DEXes by net APR after costs and refreshes every 30 seconds. Tap a row for both legs, the cost breakdown and every risk check.
+2. Scroll to the Vault section: the "Live perp leg on Pacifica testnet" card is the keeper's real position, next to the capital the vault says is deployed.
+3. Open [Ledger](https://janushq.xyz/ledger): every harvest names the pair it priced and links to its Solana transaction.
+4. To deposit: switch Phantom, Solflare or Backpack to devnet, get SOL at faucet.solana.com, open [Trade](https://janushq.xyz/app), claim test stablecoins, deposit, then request and claim a withdrawal (2-minute delay).
+
+Machine-readable checks: [`/api/health`](https://janushq.xyz/api/health), [`/api/keeper/status`](https://janushq.xyz/api/keeper/status), [`/api/market/venues`](https://janushq.xyz/api/market/venues).
+
 ## The problem
 
 Solana now has perp order books that pay funding every hour, and deep spot pools to hedge against. Nobody prices the two together. Funding screeners show a headline rate but not what it costs to capture: perp fees, bid-ask, pool fees and price impact can take days of funding to pay back, and many tokens only look attractive because their spot pool is too thin to hedge. Rates from venues that settle on different clocks get compared as if they were the same unit.
@@ -50,7 +59,7 @@ Every screen that shows CoinGecko data carries the attribution required by the C
 
 ## How Solana is used
 
-- **Anchor program** (`janus-program/`): stablecoin vaults with PDA-owned share mints, vault and insurance token accounts; deposits, timelocked withdrawals, keeper-only harvests with an on-chain insurance cut, and a devnet faucet. See [`janus-program/README.md`](janus-program/README.md).
+- **Anchor program** (`janus-program/`, 16 end-to-end tests on a local validator in CI): stablecoin vaults with PDA-owned share mints, vault and insurance token accounts; deposits, timelocked withdrawals, keeper-only harvests with an on-chain insurance cut, and a devnet faucet. See [`janus-program/README.md`](janus-program/README.md).
 - **Wallets:** Phantom, Solflare, Backpack and any Wallet Standard wallet. Users sign deposits, withdrawal requests, claims and faucet claims.
 - **Keeper:** signs `harvest_yield` with a key that can do nothing else.
 - **Reads straight from the chain:** vault state, user positions (`getProgramAccounts` with memcmp filters), and a ledger decoded from Anchor events in transaction logs. No database.
@@ -82,7 +91,7 @@ cd janus-app
 cp .env.example .env.local      # add COINGECKO_API_KEY; an RPC URL is optional
 npm install
 npm run dev                     # http://localhost:3000
-npm run check                   # typecheck, lint, tests
+npm run check                   # typecheck, lint, tests (22 tests: pricing maths, calculator, Pacifica signing)
 ```
 
 Keeper (needs the keeper keypair registered in the program config):
@@ -145,6 +154,19 @@ Janus existed before as a vault on Arc, and the `janus_vault` program was deploy
 - Solana spot-leg sizing from CoinGecko on-chain pools, xStock mapping for stock perps, hedge-risk analysis.
 - The keeper that trades only verified pairs and settles on-chain, with its scheduled workflow.
 - The rebuilt Solana frontend: one-page Analytics with a detail popup and position calculator, and Trade, Portfolio, Ledger and Governance reading and writing the chain directly.
+- The live perp leg: a Pacifica client with Ed25519 request signing and API agent keys, and a keeper step that holds the pick's Pacifica leg as a real testnet position sized to the vault's deployed capital.
+- Circle devnet USDC support for the USDC vault, the end-to-end smoke test, seeding and Pacifica check scripts, and CI.
+
+Harvests from the first keeper (Dec 7 to 8, priced before the CoinGecko engine and still routed through Drift) stay on-chain and are folded away on the Ledger as "Keeper v1 history".
+
+## Known limitations
+
+- **Devnet only.** Test stablecoins have no value. The program is unaudited.
+- **The spot leg is paper-traded.** Solana DEX pools have no devnet liquidity to fill against.
+- **Harvests are priced, not realised.** Each harvest settles what the pair earned at live mainnet rates on 80% of TVL. The Pacifica testnet position proves execution, but testnet prices and funding differ from mainnet, so its PnL is shown beside the vault rather than paid into it.
+- **Two venues are verified.** Pacifica and Phoenix intervals and fees are confirmed. GMTrade and BULK are shown as watch only, and Drift (exploited April 2026) and Jupiter Perps (no funding rate) are excluded.
+- **Seeded TVL.** The devnet vaults were seeded by the team's own wallets so the keeper has capital to price against.
+- **CoinGecko plan.** The full market scan makes many on-chain pool calls, so a Pro key is recommended. `COINGECKO_API_PLAN=demo` points the client at the free Demo API, which is rate-limited.
 
 ## Moving to mainnet
 

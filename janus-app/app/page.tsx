@@ -36,7 +36,9 @@ export default function Home() {
   const usdc = protocol.data?.vaults.find((v) => v.symbol === "USDC");
   const recent = (harvests.data?.events ?? []).filter((e) => e.kind === "YieldHarvested" && !isLegacyRoute(e.route)).slice(0, 4);
   const seen = new Set<string>();
-  const top = (market.data?.opportunities ?? []).filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true))).slice(0, 4);
+  // the home page shows what passes; blocked pairs with eye-catching APRs stay on Analytics, where their reason is shown
+  const ranked = market.data?.opportunities ?? [];
+  const top = [...ranked.filter((o) => o.tradable), ...ranked.filter((o) => !o.tradable)].filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true))).slice(0, 4);
   const tape = (market.data?.quotes ?? []).slice().sort((a, b) => b.openInterest - a.openInterest).slice(0, 18);
   const logo = (asset: string) => market.data?.tokens[asset]?.image ?? null;
 

@@ -16,6 +16,7 @@ flowchart LR
   CG[(CoinGecko API<br/>derivatives, coins,<br/>on-chain pools)]
   P[[janus_vault program<br/>Solana devnet]]
   GH[GitHub Action<br/>every 30 min]
+  PAC[(Pacifica testnet<br/>perp leg)]
 
   UI -- read --> API
   UI -- sign deposit / withdraw / claim / faucet --> W --> P
@@ -25,6 +26,7 @@ flowchart LR
   GH -- Bearer CRON_SECRET --> K
   K --> E
   K -- harvest_yield --> P
+  K -- market orders, agent key --> PAC
 ```
 
 ## Data flow
@@ -34,7 +36,8 @@ flowchart LR
 3. **Tokens.** `/coins/markets` supplies names, logos and prices. `/coins/list?include_platform=true` supplies each token's Solana mint. Tokenized stocks resolve to their xStock on Solana.
 4. **Spot leg.** `/onchain/networks/solana/tokens/{mint}/pools` returns pools across every Solana DEX CoinGecko indexes. Janus takes the deepest USDC or USDT pool and the three deepest for liquidity.
 5. **Pairs.** `spotPerp` and `perpPerp` price every pair net of a full round trip and attach risk flags. `rankOpportunities` puts pairs the keeper can trade first.
-6. **Settle.** The keeper takes the best pair on verified venues, computes what it earned on deployed capital since the last harvest, and calls `harvest_yield`.
+6. **Hedge.** If the pair has a Pacifica leg, `lib/server/hedge.ts` holds it as a real position on Pacifica testnet, sized to 80% of vault TVL (capped), opening, closing and resizing with market orders signed by an API agent key (`lib/server/pacifica.ts`).
+7. **Settle.** The keeper takes the best pair on verified venues, computes what it earned on deployed capital since the last harvest, and calls `harvest_yield`.
 7. **Read back.** `/api/vault` reads the `Config` and `Vault` accounts. `/api/ledger` decodes Anchor events from the program's transaction logs. No database.
 
 ## Caching
@@ -58,8 +61,8 @@ janus-app/
   components/           UI (TokenLogo, OpportunityDialog, kit)
   lib/funding.ts        all pricing maths (pure, tested)
   lib/vault.ts          program client: PDAs, reads, instructions, events, errors
-  lib/server/           CoinGecko client, market snapshot, chain reads, keeper
-  scripts/              keeper runner, devnet smoke test
+  lib/server/           CoinGecko client, market snapshot, chain reads, keeper, Pacifica client and hedge
+  scripts/              keeper runner, devnet smoke test, seeding, Pacifica check, Circle USDC vault setup
   tests/                funding maths tests
 janus-program/
   programs/janus-vault  Anchor program

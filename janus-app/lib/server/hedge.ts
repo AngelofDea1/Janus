@@ -9,17 +9,22 @@
 import type { Opportunity } from "../funding";
 import { loadPacifica, marketOrder, markets, PACIFICA_APP, PACIFICA_NETWORK, positions, prices, toLots, type PacificaPosition } from "./pacifica";
 
-/** USD size of the Pacifica leg. Testnet funds are free, so this is about showing real fills, not sizing risk. */
-export const HEDGE_USD = Number(process.env.PACIFICA_HEDGE_USD || 500);
+/**
+ * Size of the Pacifica leg: the same deployed capital the harvest maths uses (deployRatio x vault TVL), capped so the
+ * testnet account's margin is never strained. PACIFICA_HEDGE_MAX_USD sets the cap.
+ */
+export const HEDGE_MAX_USD = Number(process.env.PACIFICA_HEDGE_MAX_USD || 8_000);
+/** Rebalance only when the held size drifts more than this share from the target, to avoid churning fees. */
+const RESIZE_BAND = 0.2;
 
 export interface HedgeState {
   enabled: boolean;
   network: string;
   app: string;
   account: string | null;
-  target: { symbol: string; side: "bid" | "ask"; usd: number } | null;
+  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number } | null;
   orders: { symbol: string; side: "bid" | "ask"; amount: string; reduceOnly: boolean; orderId?: number; error?: string }[];
-  positions: PacificaPosition[];
+  positions: (PacificaPosition & { mark?: number; usd?: number; upnl?: number })[];
   note?: string;
 }
 
@@ -36,12 +41,21 @@ export async function hedgeStatus(): Promise<HedgeState> {
   const creds = loadPacifica();
   const base: HedgeState = { enabled: Boolean(creds), network: PACIFICA_NETWORK, app: PACIFICA_APP, account: creds?.account ?? null, target: null, orders: [], positions: [] };
   if (!creds) return { ...base, note: "PACIFICA_ACCOUNT and PACIFICA_AGENT_KEY are not set; the perp leg is simulated" };
-  try { return { ...base, positions: await positions(creds.account) }; }
+  try {
+    const [pos, px] = await Promise.all([positions(creds.account), prices().catch(() => [])]);
+    return { ...base, positions: pos.map((p) => withMark(p, Number(px.find((x) => x.symbol === p.symbol)?.mark))) };
+  }
   catch (e) { return { ...base, note: e instanceof Error ? e.message : "Could not read Pacifica positions" }; }
 }
 
-/** Bring the Pacifica account in line with the keeper's pick. Never throws: problems are reported in the state. */
-export async function syncHedge(pick: Pick<Opportunity, "short" | "long"> | null, dryRun: boolean): Promise<HedgeState> {
+const withMark = (p: PacificaPosition, mark: number) => {
+  if (!(mark > 0)) return p;
+  const amt = Number(p.amount), sign = p.side === "bid" ? 1 : -1;
+  return { ...p, mark, usd: amt * mark, upnl: sign * (mark - Number(p.entry_price)) * amt };
+};
+
+/** Bring the Pacifica account in line with the keeper's pick, sized to the vault's deployed capital. Never throws. */
+export async function syncHedge(pick: Pick<Opportunity, "short" | "long"> | null, dryRun: boolean, deployedUsd = 0): Promise<HedgeState> {
   const state = await hedgeStatus();
   const creds = loadPacifica();
   if (!creds || state.note) return state;
@@ -50,7 +64,7 @@ export async function syncHedge(pick: Pick<Opportunity, "short" | "long"> | null
     const [mkts, px] = await Promise.all([markets(), prices()]);
     const market = leg ? mkts.find((m) => m.symbol === leg.symbol) : undefined;
     if (leg && !market) state.note = `${leg.symbol} is not listed on Pacifica ${PACIFICA_NETWORK}; holding no leg`;
-    const target = leg && market ? { ...leg, usd: Math.max(HEDGE_USD, Number(market.min_order_size) * 1.1) } : null;
+    const target = leg && market ? { ...leg, usd: Math.max(Math.min(deployedUsd, HEDGE_MAX_USD), Number(market.min_order_size) * 1.1), deployedUsd } : null;
     state.target = target;
 
     const act = async (symbol: string, side: "bid" | "ask", amount: string, reduceOnly: boolean) => {
@@ -67,13 +81,25 @@ export async function syncHedge(pick: Pick<Opportunity, "short" | "long"> | null
       if (target && p.symbol === target.symbol && p.side === target.side) continue;
       await act(p.symbol, p.side === "ask" ? "bid" : "ask", p.amount, true);
     }
-    // open the target leg if it is not already held
-    if (target && market && !state.positions.some((p) => p.symbol === target.symbol && p.side === target.side)) {
+    // open the target leg, or resize it when it has drifted from the vault's deployed capital
+    if (target && market) {
       const mark = Number(px.find((p) => p.symbol === target.symbol)?.mark);
+      const held = state.positions.find((p) => p.symbol === target.symbol && p.side === target.side);
       if (!(mark > 0)) state.note = `No Pacifica price for ${target.symbol}`;
-      else await act(target.symbol, target.side, toLots(target.usd / mark, market.lot_size), false);
+      else {
+        const want = target.usd / mark, have = held ? Number(held.amount) : 0, diff = want - have;
+        const minLot = Number(market.min_order_size) / mark;
+        if (Math.abs(diff) > Math.max(want * RESIZE_BAND, minLot)) {
+          const add = diff > 0;
+          await act(target.symbol, add ? target.side : target.side === "bid" ? "ask" : "bid", toLots(Math.abs(diff), market.lot_size), !add);
+        }
+      }
     }
-    if (!dryRun && state.orders.length) state.positions = await positions(creds.account).catch(() => state.positions);
+    if (!dryRun && state.orders.length) {
+      await new Promise((r) => setTimeout(r, 1500)); // Pacifica updates positions a moment after the fill
+      const fresh = await positions(creds.account).catch(() => null);
+      if (fresh) state.positions = fresh.map((p) => withMark(p, Number(px.find((x) => x.symbol === p.symbol)?.mark)));
+    }
   } catch (e) {
     state.note = e instanceof Error ? e.message.slice(0, 200) : String(e);
   }

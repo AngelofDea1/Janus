@@ -99,7 +99,7 @@ async function main() {
   await pa.methods.adminMint(new BN(500e6)).accounts({ admin: admin.publicKey, mint: mints.USDC, destination: keeperUsdc }).rpc();
   const pk = programFor(keeper);
   await pk.methods
-    .harvestYield(new BN(100e6), 42, "drift→jupiter SOL-PERP")
+    .harvestYield(new BN(100e6), 42, "SOL short Pacifica / long Orca spot")
     .accounts({ keeper: keeper.publicKey, vault: vaults.USDC, vaultTokens: vUsdc.vaultTokens, insuranceTokens: vUsdc.insuranceTokens, keeperAsset: keeperUsdc })
     .rpc();
   let v = await pa.account.vault.fetch(vaults.USDC);

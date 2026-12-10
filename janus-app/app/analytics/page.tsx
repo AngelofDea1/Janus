@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronRight, Search } from "lucide-react";
 import AreaChart from "@/components/ui/AreaChart";
 import CoinGeckoCredit from "@/components/CoinGeckoCredit";
 import TokenLogo from "@/components/TokenLogo";
@@ -11,7 +11,7 @@ import * as Slider from "@radix-ui/react-slider";
 import { Card, Empty, ErrorState, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
 import { useJson, useMarket, useNow, useProtocol, type Market } from "@/lib/hooks";
 import { projectPosition } from "@/lib/funding";
-import { amount, compactUsd, hours, pct, signedPct, timeAgo, usd } from "@/lib/format";
+import { amount, compactUsd, hours, pct, price, signedPct, timeAgo, usd } from "@/lib/format";
 
 type Opp = Market["opportunities"][number];
 const TOP = 20;
@@ -23,7 +23,7 @@ export default function AnalyticsPage() {
   const [modelId, setModelId] = useState<string | null>(null);
   const calcRef = useRef<HTMLDivElement>(null);
 
-  const best = m?.opportunities.find((o) => o.tradable) ?? m?.opportunities[0];
+  const best = m?.opportunities.find((o) => o.tradable && o.verified) ?? m?.opportunities.find((o) => o.tradable);
   const model = (id: string) => {
     setModelId(id);
     setOpen(null);
@@ -36,7 +36,7 @@ export default function AnalyticsPage() {
 
       {!m ? (market.error ? <Card><ErrorState text={market.error} onRetry={market.reload} /></Card> : <Skeleton className="h-24 rounded-3xl" />) : (
         <StatRow cols={4}>
-          <StatCell label="Best net APR" value={best ? signedPct(best.netAprPct, 1) : "None"} hint={best ? `${best.asset} on ${best.short.venue.name}` : undefined} />
+          <StatCell label="Best tradable net APR" value={best ? signedPct(best.netAprPct, 1) : "None"} hint={best ? `${best.asset}: short ${best.short.venue.name}, long ${best.long ? best.long.venue.name : "spot"}` : "Nothing passes right now"} />
           <StatCell label="Tokens scanned" value={m.stats.tokens.toLocaleString()} hint={`${m.stats.markets} markets on ${m.venues.length} DEXes`} />
           <StatCell label="Avg funding APR" value={signedPct(m.stats.oiWeightedAprPct, 1)} hint="Weighted by open interest" />
           <StatCell label="Perp open interest" value={compactUsd(m.stats.openInterestUsd)} hint="Solana perp DEXes" />
@@ -52,6 +52,9 @@ export default function AnalyticsPage() {
     </PageShell>
   );
 }
+
+/** One short line on why a pair is not traded: the first blocking check, or the unverified venue. */
+const why = (o: Opp) => (!o.tradable ? o.flags.find((f) => f.level === "block")?.text ?? "Fails a risk check" : !o.verified ? "Watch only: venue interval and fees not yet verified" : null);
 
 function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; onOpen: (o: Opp) => void }) {
   const [q, setQ] = useState("");
@@ -79,7 +82,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
           {loading ? "Refreshing" : now - m.updatedAt < 60_000 ? `Live · updated ${Math.max(0, Math.round((now - m.updatedAt) / 1000))}s ago` : `Updated ${timeAgo(m.updatedAt)}`}
         </span>
       )}>Live market monitor</SectionTitle>
-      <p className="-mt-2 mb-4 text-sm text-muted">Top {TOP} tokens by net APR after costs. Pairs that pass every check rank first. Refreshes every 30 seconds.</p>
+      <p className="-mt-2 mb-4 text-sm text-muted">Top {TOP} tokens by net APR after costs.</p>
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <label className="flex-1 h-12 px-4 rounded-full border border-borderLine bg-panel flex items-center gap-2 focus-within:border-accent/60">
           <Search className="w-4 h-4 text-muted shrink-0" aria-hidden />
@@ -111,6 +114,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
                         <span className="block font-semibold">{o.asset}</span>
                         <span className="block text-xs text-muted truncate md:hidden">{o.short.venue.name} · {o.long ? o.long.venue.name : `${o.spot?.dex} spot`}</span>
                         <span className="hidden md:block text-xs text-muted truncate">{tok?.name ?? o.asset}{tok?.spotLabel ? ` · ${tok.spotLabel} on Solana` : ""}</span>
+                        {why(o) && <span className="block text-[11px] text-amber-300/80 truncate" title={why(o)!}>{why(o)}</span>}
                       </span>
                     </span>
                     <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
@@ -239,7 +243,6 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
                   {p.oiShare > m.assumptions.maxOiShare ? `This size is over ${m.assumptions.maxOiShare * 100}% of the venue's open interest, so fills will be worse than shown.` : ""}
                 </p>
               )}
-              <p className="mt-3 text-xs text-muted">Projects today&apos;s {o.asset} funding forward at a constant rate. Costs are fees, bid-ask and pool impact at this size, paid once. Rates reset every settlement and can turn negative. Perp legs also need margin on top of the size.</p>
             </div>
           </div>
         )}
@@ -280,32 +283,40 @@ function VaultSection() {
           {next?.pick ? <>Keeper&apos;s next trade: <span className="text-foreground font-medium">{next.pick.route}</span> at {pct(next.pick.netAprPct, 1)} net APR.</> : next?.notes?.[0] ?? "Keeper is idle."}
         </p>
       )}
-      {hedge?.enabled && <HedgeCard h={hedge} />}
+      {hedge?.enabled && <HedgeCard h={hedge} route={next?.pick?.route} />}
     </>
   );
 }
 
-interface HedgeView { enabled: boolean; network: string; app: string; account: string | null; positions: { symbol: string; side: "bid" | "ask"; amount: string; entry_price: string; funding: string }[]; note?: string }
+interface HedgeView {
+  enabled: boolean; network: string; app: string; account: string | null; note?: string;
+  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number } | null;
+  positions: { symbol: string; side: "bid" | "ask"; amount: string; entry_price: string; funding: string; mark?: number; usd?: number; upnl?: number }[];
+}
 
-/** The keeper's real perp leg on Pacifica, read from Pacifica's API. */
-function HedgeCard({ h }: { h: HedgeView }) {
+/** The keeper's real perp leg on Pacifica, read from Pacifica's API, next to the capital the vault says is deployed. */
+function HedgeCard({ h, route }: { h: HedgeView; route?: string }) {
+  const p = h.positions[0];
+  const signed = (n: number, d = 2) => `${n >= 0 ? "+" : "-"}${usd(Math.abs(n), d)}`;
   return (
     <Card className="mt-4 p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="font-heading font-bold">Live perp leg on Pacifica {h.network}</div>
-        <a href={h.app} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-foreground">Open Pacifica</a>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="font-heading font-bold">Live perp leg on Pacifica {h.network}</div>
+          {route && <div className="text-xs text-muted mt-0.5">Hedging {route}</div>}
+        </div>
+        <a href={h.app} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full border border-borderLine text-xs font-semibold inline-flex items-center gap-1 hover:bg-white/5">Open Pacifica <ArrowUpRight className="w-3.5 h-3.5" /></a>
       </div>
-      {h.positions.length === 0 ? <p className="mt-2 text-sm text-muted">{h.note ?? "No open position. The keeper opens the pick's Pacifica leg on its next cycle."}</p> : (
+      {!p ? <p className="mt-3 text-sm text-muted">{h.note ?? "No open position. The keeper opens the pick's Pacifica leg on its next cycle."}</p> : (
         <dl className="mt-3 grid sm:grid-cols-2 gap-x-6 text-sm">
-          {h.positions.map((p) => (
-            <React.Fragment key={p.symbol + p.side}>
-              <KV k={`${p.side === "ask" ? "Short" : "Long"} ${p.symbol}`} v={`${p.amount} at ${p.entry_price}`} />
-              <KV k="Cumulative funding" v={`${Number(p.funding) >= 0 ? "+" : ""}${Number(p.funding).toFixed(4)} USDC`} />
-            </React.Fragment>
-          ))}
+          <KV k="Position" v={`${p.side === "ask" ? "Short" : "Long"} ${p.amount} ${p.symbol}`} />
+          <KV k="Entry / mark" v={`${price(Number(p.entry_price))} / ${p.mark ? price(p.mark) : "n/a"}`} />
+          <KV k="Size held" v={p.usd !== undefined ? usd(p.usd) : "n/a"} />
+          <KV k="Vault capital deployed" v={h.target ? usd(h.target.deployedUsd) : "n/a"} />
+          <KV k="Unrealised PnL" v={p.upnl !== undefined ? signed(p.upnl) : "n/a"} />
+          <KV k="Funding (Pacifica)" v={`${Number(p.funding).toFixed(4)} USDC`} />
         </dl>
       )}
-      <p className="mt-3 text-xs text-muted">Real orders signed by an API agent key on Pacifica {h.network}. Account <span className="addr">{h.account?.slice(0, 4)}…{h.account?.slice(-4)}</span>.</p>
     </Card>
   );
 }

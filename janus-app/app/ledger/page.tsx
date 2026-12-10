@@ -13,7 +13,12 @@ const PER_PAGE = 15;
 export default function LedgerPage() {
   const { data, error, reload } = useLedger();
   const [page, setPage] = useState(0);
-  const rows = data?.events ?? [];
+  const [showV1, setShowV1] = useState(false);
+  const all = data?.events ?? [];
+  // harvests from the first keeper (before CoinGecko pricing and the Solana-only venue list) are kept for the record but folded away
+  const v1 = all.filter((e) => e.kind === "YieldHarvested" && isLegacyRoute(e.route));
+  const rows = showV1 ? all : all.filter((e) => !(e.kind === "YieldHarvested" && isLegacyRoute(e.route)));
+  const v1Range = v1.length ? `${new Date(Math.min(...v1.map((e) => e.ts))).toLocaleDateString("en-US", { month: "short", day: "numeric" })} to ${new Date(Math.max(...v1.map((e) => e.ts))).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "";
   const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
   useEffect(() => { if (page > pages - 1) setPage(pages - 1); }, [page, pages]);
   const view = rows.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE);
@@ -21,7 +26,7 @@ export default function LedgerPage() {
   return (
     <PageShell wide>
       <PageHeader title="Ledger" sub="Every harvest, deposit and withdrawal, decoded from the vault program on Solana." />
-      {!data ? (error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <Card className="p-5 space-y-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12" />)}</Card>) : rows.length === 0 ? (
+      {!data ? (error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <Card className="p-5 space-y-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12" />)}</Card>) : all.length === 0 ? (
         <Card><Empty title="Nothing here yet" body="Events appear seconds after they confirm on-chain." /></Card>
       ) : (
         <>
@@ -52,10 +57,18 @@ export default function LedgerPage() {
               <ChevronRight className="w-4 h-4" />
             </button>
           </nav>
-          <p className="mt-2 text-center text-xs text-muted num">{rows.length} most recent events · newest first</p>
+          <p className="mt-2 text-center text-xs text-muted num">{rows.length} events · newest first</p>
+          {v1.length > 0 && (
+            <div className="mt-6 mx-auto max-w-2xl rounded-2xl border border-borderLine bg-panel p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+              <div className="text-sm">
+                <div className="font-semibold">Keeper v1 history</div>
+                <div className="text-xs text-muted mt-0.5 num">{v1.length} harvests from the first keeper, {v1Range}.</div>
+              </div>
+              <button onClick={() => { setShowV1((v) => !v); setPage(0); }} aria-pressed={showV1} className="h-11 px-5 shrink-0 rounded-full border border-borderLine text-sm font-semibold hover:bg-white/5">{showV1 ? "Hide them" : "Show them"}</button>
+            </div>
+          )}
         </>
       )}
-      <p className="mt-6 text-center text-xs text-muted max-w-2xl mx-auto">On devnet the keeper settles PnL that a hedged pair would have earned at live CoinGecko rates. Each harvest names the pair it priced. Harvests marked Keeper v1 came from the first keeper, before Janus moved to CoinGecko pricing and Solana-only venues, and are kept for the record.</p>
     </PageShell>
   );
 }
