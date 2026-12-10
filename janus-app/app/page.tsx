@@ -9,7 +9,7 @@ import CoinGeckoCredit from "@/components/CoinGeckoCredit";
 import TokenLogo from "@/components/TokenLogo";
 import { Reveal } from "@/components/landing/Reveal";
 import { Stat } from "@/components/landing/Stat";
-import { routeAsset, useLedger, useMarket, useProtocol, useSymbolLogos } from "@/lib/hooks";
+import { useLedger, useMarket, useProtocol } from "@/lib/hooks";
 import { amount, isLegacyRoute, pct, signedPct, timeAgo } from "@/lib/format";
 import { explorerTx } from "@/lib/config";
 
@@ -38,8 +38,7 @@ export default function Home() {
   const seen = new Set<string>();
   const top = (market.data?.opportunities ?? []).filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true))).slice(0, 4);
   const tape = (market.data?.quotes ?? []).slice().sort((a, b) => b.openInterest - a.openInterest).slice(0, 18);
-  const harvestLogos = useSymbolLogos(recent.map((e) => (e.kind === "YieldHarvested" ? routeAsset(e.route) : "")));
-  const logo = (asset: string) => market.data?.tokens[asset]?.image ?? harvestLogos[asset]?.image ?? null;
+  const logo = (asset: string) => market.data?.tokens[asset]?.image ?? null;
 
   return (
     <div className="relative overflow-x-hidden">
@@ -139,7 +138,7 @@ export default function Home() {
               : recent.length === 0 ? <p className="p-6 text-sm text-muted text-center">The keeper harvests when a pair clears every check. None yet today.</p>
               : recent.map((e) => e.kind === "YieldHarvested" && (
                 <a key={e.sig} href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine hover:bg-white/[0.02]">
-                  <div className="flex items-center gap-3 min-w-0"><TokenLogo src={logo(routeAsset(e.route))} label={routeAsset(e.route)} size={32} /><div className="min-w-0"><div className="font-semibold truncate">{e.route}</div><div className="text-xs text-muted mt-0.5 num">{pct(e.spreadBps / 100, 1)} gross APR</div></div></div>
+                  <div className="flex items-center gap-3 min-w-0"><TokenLogo src={e.image ?? logo(e.asset)} label={e.asset} kind={market.data?.tokens[e.asset]?.kind} size={32} /><div className="min-w-0"><div className="font-semibold truncate">{e.route}</div><div className="text-xs text-muted mt-0.5 num">{pct(e.spreadBps / 100, 1)} gross APR</div></div></div>
                   <div className="text-right shrink-0"><div className="text-sm font-semibold num">+{amount(e.amount - e.fee, 4)}</div><div className="text-xs text-muted mt-0.5 num">{timeAgo(e.ts)}</div></div>
                 </a>
               ))}

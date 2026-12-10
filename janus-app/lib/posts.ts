@@ -1,5 +1,5 @@
 import type { Block } from "./docs";
-export interface Post { slug: string; title: string; date: string; excerpt: string; blocks: Block[] }
+export interface Post { slug: string; title: string; date: string; excerpt: string; cover?: string; blocks: Block[] }
 
 export const POSTS: Post[] = [
   {
@@ -7,6 +7,7 @@ export const POSTS: Post[] = [
     title: "A 1-hour rate is not an 8-hour rate",
     date: "December 2026",
     excerpt: "The most common mistake in funding arbitrage dashboards, and how Janus avoids it.",
+    cover: "/blog/one-hour-rate.jpg",
     blocks: [
       { p: "Open most funding-rate screeners and you will see venues that settle every hour listed next to venues that settle every eight hours, as if the numbers meant the same thing. They do not. A rate of 0.01% means 0.01% per settlement, so an hourly venue pays it eight times as often. Pacifica and Phoenix, the Solana perp DEXes Janus trades, both settle hourly." },
       { h: "Why it matters" },
@@ -23,6 +24,7 @@ export const POSTS: Post[] = [
     title: "How to try Janus on Solana devnet",
     date: "December 2026",
     excerpt: "From an empty wallet to a claimed withdrawal in about five minutes.",
+    cover: "/blog/solana-devnet.jpg",
     blocks: [
       { p: "Janus is live on Solana devnet. Every step below is a real transaction on devnet with free test tokens. Nothing here uses real money." },
       { h: "Step 1: Set up your wallet" },
@@ -36,6 +38,33 @@ export const POSTS: Post[] = [
       { h: "Step 5: Withdraw" },
       { p: "On the Withdraw tab, request a withdrawal. On devnet the delay is 2 minutes. When the countdown in Portfolio finishes, press Claim." },
       { note: "On devnet the hedge legs are simulated at live CoinGecko rates and the resulting PnL is settled on-chain. Test tokens have no value." },
+    ],
+  },
+  {
+    slug: "where-janus-started-arc-testnet",
+    title: "Where Janus started: the Arc testnet",
+    date: "June 2026",
+    excerpt: "Janus first went live on Circle's Arc testnet. Here is what that version looked like and why we moved to Solana.",
+    cover: "/blog/arc/step3-deposit.jpg",
+    blocks: [
+      { note: "This post is kept for the record. The Arc version of Janus is retired. Janus now runs on Solana devnet." },
+      { p: "Janus went live for the first time in June 2026 on Arc, Circle's testnet for stablecoin finance. The vaults were ERC-4626 contracts that took testnet USDC and EURC and issued jUSDC and jEURC. Anyone with MetaMask or Rabby could add the network, claim test stablecoins from Circle's faucet and deposit." },
+      { h: "Step 1: Add the Arc testnet" },
+      { p: "Pressing Deposit on the old app asked the wallet to add Arc Testnet (RPC rpc.testnet.arc.network, chain ID 5042002) and switch to it." },
+      { img: "/blog/arc/step1-add-network.jpg", alt: "MetaMask asking to add the Arc Testnet network from the Janus Trade page", w: 1720, h2: 1272, caption: "The Arc version of Janus asking MetaMask to add Arc Testnet." },
+      { h: "Step 2: Claim test USDC" },
+      { p: "Test USDC came from Circle's public faucet. Paste an address, pick Arc Testnet, and Circle sends 20 USDC." },
+      { img: "/blog/arc/step2-faucet.jpg", alt: "Circle testnet faucet with USDC selected and Arc Testnet as the network", w: 1722, h2: 1281, caption: "Circle's faucet, sending test USDC on Arc." },
+      { h: "Step 3: Deposit" },
+      { p: "A deposit was two wallet prompts on an EVM chain: approve the USDC spend, then deposit into the vault contract." },
+      { img: "/blog/arc/step3-deposit.jpg", alt: "MetaMask transaction request for a 19 USDC deposit into the Janus vault on Arc Testnet", w: 1748, h2: 1279, caption: "Depositing 19 test USDC into the Arc vault." },
+      { h: "Why we moved to Solana" },
+      { ul: [
+        "Both legs belong on the same chain as the vault. The first keeper compared funding on centralised exchanges, which meant moving funds off-chain to trade. On Solana the perp leg is on Solana perp DEXes such as Pacifica and Phoenix, and the spot leg comes from Solana DEX pools.",
+        "The numbers had to be checkable. The Solana version prices every pair from CoinGecko's derivatives and on-chain pool data, net of every cost, and shows the working on Analytics.",
+        "Settlement is fast and cheap enough to harvest often, and every harvest is a program event anyone can read on the Ledger.",
+      ] },
+      { p: "The Solana program, janus_vault, keeps the same idea: a stablecoin vault, a timelocked exit, a keeper that can only harvest and an insurance cut on every harvest. If you used the Arc version, start with How to try Janus on Solana devnet." },
     ],
   },
 ];

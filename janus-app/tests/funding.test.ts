@@ -88,7 +88,8 @@ test("symbol formats and 1000x contracts", () => {
 });
 
 test("accrued PnL and the position calculator agree", () => {
-  const o = { grossHourlyPct: 0.003, costPct: 0.2 };
+  const short = { openInterest: 5_000_000, bidAskPct: 0.02, venue: { takerPct: 0.04 } };
+  const o = { type: "perp-perp" as const, short, long: short, spot: null, grossHourlyPct: 0.003, costPct: 0.2 };
   const pnl = accruedPnl(o, 10_000, 24);
   assert.ok(Math.abs(pnl - ((0.003 - 0.2 / DEFAULT_ASSUMPTIONS.holdHours) / 100) * 10_000 * 24) < 1e-9);
   const p = projectPosition(o, 10_000, 336);
@@ -96,6 +97,20 @@ test("accrued PnL and the position calculator agree", () => {
   assert.ok(Math.abs(p.costs - 20) < 1e-9);
   assert.ok(Math.abs(p.net - 80.8) < 1e-9);
   assert.ok(Math.abs(p.breakevenHours - 0.2 / 0.003) < 1e-9);
+  assert.ok(Math.abs(p.netAprPct - (80.8 / 10_000) * (HOURS_PER_YEAR / 336) * 100) < 1e-9);
+  assert.ok(Math.abs(p.oiShare - 10_000 / 5_000_000) < 1e-12);
+});
+
+test("calculator reprices spot impact for the chosen size", () => {
+  const short = { openInterest: 5_000_000, bidAskPct: 0.05, venue: { takerPct: 0.04 } };
+  const spot = { reserveUsd: 1_000_000, totalReserveUsd: 1_000_000, feePct: 0.25 } as SpotLeg;
+  const o = { type: "spot-perp" as const, short, long: null, spot, grossHourlyPct: 0.002, costPct: 0 };
+  const small = projectPosition(o, 1_000, 24), big = projectPosition(o, 250_000, 24);
+  const base = 2 * 0.04 + 2 * 0.25 + 0.05;
+  assert.ok(Math.abs(small.costPct - (base + 2 * cpmmImpactPct(1_000, 1_000_000))) < 1e-12);
+  assert.ok(Math.abs(big.costPct - (base + 2 * cpmmImpactPct(250_000, 1_000_000))) < 1e-12);
+  assert.ok(big.costPct > small.costPct && big.breakevenHours > small.breakevenHours);
+  assert.ok(Math.abs(big.costs - (big.costPct / 100) * 250_000) < 1e-9);
 });
 
 test("hedge risk: flat prices give zero vol, volatile prices cap leverage", () => {

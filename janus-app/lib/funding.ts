@@ -298,15 +298,41 @@ export function accruedPnl(o: Pick<Opportunity, "grossHourlyPct" | "costPct">, n
   return (perHour / 100) * notionalUsd * hours;
 }
 
-/** Position calculator: outcome of holding a pair of `notional` for `hours`. */
-export function projectPosition(o: Pick<Opportunity, "grossHourlyPct" | "costPct">, notional: number, hours: number) {
+/**
+ * Round-trip cost of a pair at a given size, percent of size. Fees and bid-ask scale linearly, so only spot
+ * price impact changes with size: it is recomputed against the same Solana pool liquidity the scanner used.
+ */
+/** The fields the calculator needs; plain data so it also works on the serialised market sent to the browser. */
+export interface Priceable {
+  type: Opportunity["type"];
+  short: { openInterest: number; bidAskPct: number; venue: { takerPct: number } };
+  long: { openInterest: number } | null;
+  spot: Pick<SpotLeg, "reserveUsd" | "totalReserveUsd" | "feePct"> | null;
+  grossHourlyPct: number;
+  costPct: number;
+}
+
+export function costPctAt(o: Priceable, notional: number) {
+  if (o.type !== "spot-perp" || !o.spot) return { costPct: o.costPct, impactPct: 0 };
+  const leg = o.spot;
+  const impactPct = 2 * cpmmImpactPct(notional, Math.max(leg.reserveUsd, leg.totalReserveUsd));
+  return { costPct: 2 * o.short.venue.takerPct + 2 * leg.feePct + o.short.bidAskPct + impactPct, impactPct };
+}
+
+/**
+ * Position calculator: holding a pair of `notional` per leg for `hours` at today's funding.
+ * Funding accrues linearly on the notional; costs are paid once for the full round trip.
+ */
+export function projectPosition(o: Priceable, notional: number, hours: number) {
+  const { costPct, impactPct } = costPctAt(o, notional);
   const funding = (o.grossHourlyPct / 100) * notional * hours;
-  const costs = (o.costPct / 100) * notional;
+  const costs = (costPct / 100) * notional;
   const net = funding - costs;
+  const oiShare = Math.max(notional / Math.max(o.short.openInterest, 1), o.long ? notional / Math.max(o.long.openInterest, 1) : 0);
   return {
-    funding, costs, net,
-    netAprPct: hours > 0 ? (net / notional) * (HOURS_PER_YEAR / hours) * 100 : 0,
+    funding, costs, net, costPct, impactPct, oiShare,
+    netAprPct: hours > 0 && notional > 0 ? (net / notional) * (HOURS_PER_YEAR / hours) * 100 : 0,
     perDay: (o.grossHourlyPct / 100) * notional * 24,
-    breakevenHours: o.grossHourlyPct > 0 ? o.costPct / o.grossHourlyPct : Infinity,
+    breakevenHours: o.grossHourlyPct > 0 ? costPct / o.grossHourlyPct : Infinity,
   };
 }

@@ -1,4 +1,5 @@
-export type Block = { h: string } | { p: string } | { ul: string[] } | { ol: string[] } | { note: string } | { code: string };
+export type Block = { h: string } | { p: string } | { ul: string[] } | { ol: string[] } | { note: string } | { code: string }
+  | { img: string; alt: string; w: number; h2: number; caption?: string };
 export interface Doc { slug: string; title: string; blurb: string; read: string; blocks: Block[] }
 
 export const DOCS: Doc[] = [
@@ -16,6 +17,8 @@ export const DOCS: Doc[] = [
         "Every pair is priced net of a full round trip: perp taker fees, bid-ask, Solana pool fees and price impact. Risk checks block thin markets and pairs that cannot earn back their costs.",
         "Deposits, exits, harvests and the insurance cut are all enforced by a Solana program and visible on the Ledger.",
       ] },
+      { h: "From Arc to Solana" },
+      { p: "Janus first launched in June 2026 on Circle's Arc testnet, with ERC-4626 vaults for test USDC and EURC and a keeper that compared funding on centralised exchanges. In December 2026 Janus moved to Solana: a new Anchor program, both trade legs on Solana DEXes, and every pair priced from CoinGecko data. The Arc version is retired; the blog keeps a record of it." },
       { h: "Status" },
       { p: "Janus is live on Solana devnet with test stablecoins. On devnet the keeper prices hedged pairs from live CoinGecko data and settles the PnL those pairs would have earned on-chain. Venue execution with real funds comes with mainnet, after an audit." },
       { h: "Risks" },

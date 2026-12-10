@@ -29,17 +29,19 @@ if ((await faucetReadyAt(conn, user.publicKey, mint)) <= Date.now()) {
 const bal = await tokenBalance(conn, user.publicKey, mint);
 console.log("test USDC balance", bal);
 
-const before = await fetchVault(conn, sym);
-step(`deposit 100 USDC at share price ${before?.sharePrice}`);
+const before = (await fetchVault(conn, sym))!;
+const shareAta = getAssociatedTokenAddressSync(new PublicKey(before.shareMint), user.publicKey);
+const sharesHeld = async () => Number((await conn.getTokenAccountBalance(shareAta).catch(() => ({ value: { amount: "0" } }))).value.amount);
+const held = await sharesHeld();
+step(`deposit 100 USDC at share price ${before.sharePrice}`);
 console.log(await send(await instructions.deposit(conn, user.publicKey, sym, toBase(100, 6))));
 
-const v = (await fetchVault(conn, sym))!;
-const shareAta = getAssociatedTokenAddressSync(new PublicKey(v.shareMint), user.publicKey);
-const shares = Number((await conn.getTokenAccountBalance(shareAta)).value.amount);
-step(`request withdrawal of ${shares / 1e6} ${ASSETS[sym].share}`);
+// withdraw only the shares this run minted, so any existing position of this wallet stays in the vault
+const shares = (await sharesHeld()) - held;
+step(`request withdrawal of the ${shares / 1e6} ${ASSETS[sym].share} just minted`);
 console.log(await send([await instructions.requestWithdrawal(conn, user.publicKey, sym, toBase(shares / 1e6, 6))]));
 
-const [req] = await fetchUserRequests(conn, user.publicKey, vaultPda(mint), 6);
+const req = (await fetchUserRequests(conn, user.publicKey, vaultPda(mint), 6)).sort((a, b) => b.unlockTime - a.unlockTime)[0];
 const wait = Math.max(0, req.unlockTime - Date.now()) + 3000;
 step(`waiting ${Math.round(wait / 1000)}s for the withdrawal delay`);
 await new Promise((r) => setTimeout(r, wait));

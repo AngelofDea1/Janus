@@ -6,13 +6,15 @@ import AreaChart from "@/components/ui/AreaChart";
 import CoinGeckoCredit from "@/components/CoinGeckoCredit";
 import TokenLogo from "@/components/TokenLogo";
 import OpportunityDialog from "@/components/OpportunityDialog";
+import PairPicker from "@/components/PairPicker";
+import * as Slider from "@radix-ui/react-slider";
 import { Card, Empty, ErrorState, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
-import { useJson, useMarket, useProtocol, type Market } from "@/lib/hooks";
+import { useJson, useMarket, useNow, useProtocol, type Market } from "@/lib/hooks";
 import { projectPosition } from "@/lib/funding";
 import { amount, compactUsd, hours, pct, signedPct, timeAgo, usd } from "@/lib/format";
 
 type Opp = Market["opportunities"][number];
-const PAGE = 10;
+const TOP = 20;
 
 export default function AnalyticsPage() {
   const market = useMarket();
@@ -55,7 +57,8 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<"All pairs" | "Passing">("All pairs");
   const [kind, setKind] = useState<"All" | "Crypto" | "Stocks" | "Other">("All");
-  const [limit, setLimit] = useState(PAGE);
+  const [all, setAll] = useState(false);
+  const now = useNow(1000);
   const rows = useMemo(() => {
     const s = q.trim().toUpperCase();
     // one row per token: its best route. Other routes show in the detail popup and the calculator.
@@ -65,12 +68,18 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
     return best.filter((o) => (kind === "All" || (kind === "Crypto" ? k(o.asset) === "crypto" : kind === "Stocks" ? ["stock", "index"].includes(k(o.asset)) : ["fx", "commodity"].includes(k(o.asset)))) &&
       (only === "All pairs" || o.tradable) && (!s || o.asset.includes(s) || (m?.tokens[o.asset]?.name ?? "").toUpperCase().includes(s)));
   }, [m, q, only, kind]);
-  useEffect(() => setLimit(PAGE), [q, only, kind]);
+  useEffect(() => setAll(false), [q, only, kind]);
   const venueImg = (key: string) => m?.venues.find((v) => v.key === key)?.image ?? null;
 
   return (
     <>
-      <SectionTitle right={m && <span className="text-xs text-muted num">{loading ? "Refreshing" : `Updated ${timeAgo(m.updatedAt)}`}</span>}>Live market monitor</SectionTitle>
+      <SectionTitle right={m && (
+        <span className="inline-flex items-center gap-2 text-xs text-muted num" aria-live="polite">
+          <span className="live-dot w-2 h-2 rounded-full bg-emerald-400" aria-hidden />
+          {loading ? "Refreshing" : now - m.updatedAt < 60_000 ? `Live · updated ${Math.max(0, Math.round((now - m.updatedAt) / 1000))}s ago` : `Updated ${timeAgo(m.updatedAt)}`}
+        </span>
+      )}>Live market monitor</SectionTitle>
+      <p className="-mt-2 mb-4 text-sm text-muted">Top {TOP} tokens by net APR after costs. Pairs that pass every check rank first. Refreshes every 30 seconds.</p>
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <label className="flex-1 h-12 px-4 rounded-full border border-borderLine bg-panel flex items-center gap-2 focus-within:border-accent/60">
           <Search className="w-4 h-4 text-muted shrink-0" aria-hidden />
@@ -91,11 +100,12 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
               <div className="hidden md:grid grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] gap-4 px-5 py-3 text-xs text-muted border-b border-borderLine">
                 <span>Token</span><span>Short</span><span>Long</span><span className="text-right">Spread APR</span><span className="text-right">Net APR</span><span />
               </div>
-              {rows.slice(0, limit).map((o) => {
+              {rows.slice(0, all ? rows.length : TOP).map((o, i) => {
                 const tok = m.tokens[o.asset];
                 return (
                   <button key={o.id} onClick={() => onOpen(o)} className="w-full text-left grid grid-cols-[1fr_auto_20px] md:grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] items-center gap-4 px-5 py-3.5 border-b last:border-b-0 border-borderLine hover:bg-white/[0.03] transition-colors">
                     <span className="flex items-center gap-3 min-w-0">
+                      <span className="w-5 shrink-0 text-xs text-muted num text-right">{i + 1}</span>
                       <TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={30} />
                       <span className="min-w-0">
                         <span className="block font-semibold">{o.asset}</span>
@@ -124,8 +134,8 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
             </>
           )}
       </Card>
-      {m && rows.length > limit && (
-        <div className="mt-4 flex justify-center"><button onClick={() => setLimit(rows.length)} className="h-11 px-5 rounded-full border border-borderLine text-sm font-semibold hover:bg-white/5">Show all {rows.length}</button></div>
+      {m && rows.length > TOP && (
+        <div className="mt-4 flex justify-center"><button onClick={() => setAll((v) => !v)} className="h-11 px-5 rounded-full border border-borderLine text-sm font-semibold hover:bg-white/5">{all ? `Show top ${TOP}` : `Show all ${rows.length}`}</button></div>
       )}
       <CoinGeckoCredit onchain className="mt-3 text-center" />
     </>
@@ -159,6 +169,7 @@ function Venues({ m }: { m: Market }) {
 }
 
 const SIZES = [1_000, 10_000, 50_000, 250_000];
+const HOLDS = [1, 7, 14, 30, 60];
 
 function Calculator({ m, selected, onSelect }: { m: Market | null; selected: string | null; onSelect: (id: string) => void }) {
   const [size, setSize] = useState(10_000);
@@ -166,7 +177,7 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
   const list = m?.opportunities ?? [];
   const o = list.find((x) => x.id === selected) ?? list.find((x) => x.tradable) ?? list[0];
   const p = o ? projectPosition(o, size, days * 24) : null;
-  const tok = o ? m?.tokens[o.asset] : null;
+  const late = p && Number.isFinite(p.breakevenHours) && p.breakevenHours > days * 24;
 
   return (
     <>
@@ -174,45 +185,61 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
       <Card className="p-5 sm:p-6">
         {!m || !o || !p ? <Skeleton className="h-48" /> : (
           <div className="grid lg:grid-cols-[1fr_1.1fr] gap-6 lg:gap-10">
-            <div className="space-y-5">
-              <label className="block">
+            <div className="space-y-6">
+              <div>
                 <span className="text-sm text-muted">Pair</span>
-                <span className="mt-2 relative flex items-center h-12 rounded-2xl bg-background border border-borderLine focus-within:border-accent/60">
-                  <span className="pl-3"><TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={24} /></span>
-                  <select value={o.id} onChange={(e) => onSelect(e.target.value)} className="appearance-none w-full h-full bg-transparent pl-2 pr-9 outline-none text-sm font-semibold cursor-pointer">
-                    {list.map((x) => <option key={x.id} value={x.id} className="bg-panel">{x.asset}: short {x.short.venue.name}, long {x.long ? x.long.venue.name : `${x.spot?.dex} spot`}</option>)}
-                  </select>
-                  <ChevronDown className="w-4 h-4 absolute right-3 text-muted pointer-events-none" />
-                </span>
-              </label>
+                <PairPicker m={m} value={o} onChange={onSelect} />
+              </div>
               <div>
                 <span className="text-sm text-muted">Size per leg</span>
                 <label className="mt-2 flex items-center h-12 px-4 rounded-2xl bg-background border border-borderLine focus-within:border-accent/60">
                   <span className="text-muted mr-1">$</span>
-                  <input type="number" inputMode="decimal" min={0} value={size} onChange={(e) => setSize(Math.max(0, Number(e.target.value) || 0))} aria-label="Size per leg in USD" className="w-full bg-transparent outline-none font-semibold num" />
+                  <input type="number" inputMode="decimal" min={0} step={100} value={size || ""} placeholder="0" onChange={(e) => setSize(Math.max(0, Math.min(1e9, Number(e.target.value) || 0)))} aria-label="Size per leg in USD" className="w-full bg-transparent outline-none font-semibold num" />
                 </label>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {SIZES.map((s) => <button key={s} onClick={() => setSize(s)} className={`h-9 px-3 rounded-full border text-xs font-semibold ${s === size ? "border-white/30 bg-white/10" : "border-borderLine text-muted hover:text-foreground"}`}>{compactUsd(s)}</button>)}
+                <div className="mt-2 grid grid-cols-4 gap-2">
+                  {SIZES.map((s) => <button key={s} onClick={() => setSize(s)} aria-pressed={s === size} className={`h-10 rounded-full border text-xs font-semibold num transition-colors ${s === size ? "border-white/30 bg-white/10 text-foreground" : "border-borderLine text-muted hover:text-foreground"}`}>{compactUsd(s)}</button>)}
                 </div>
               </div>
-              <label className="block">
-                <span className="flex justify-between text-sm"><span className="text-muted">Hold for</span><span className="font-semibold num">{days} day{days > 1 ? "s" : ""}</span></span>
-                <input type="range" min={1} max={60} value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-3 w-full accent-[rgb(var(--theme-accent))] h-6" aria-label="Holding period in days" />
-              </label>
+              <div>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-sm text-muted">Hold for</span>
+                  <span className="font-heading font-bold text-lg num">{days} {days === 1 ? "day" : "days"}</span>
+                </div>
+                <Slider.Root value={[days]} min={1} max={60} step={1} onValueChange={([v]) => setDays(v)} aria-label="Holding period in days" className="relative mt-4 flex h-6 w-full touch-none select-none items-center">
+                  <Slider.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-white/10">
+                    <Slider.Range className="absolute h-full rounded-full bg-accent" />
+                  </Slider.Track>
+                  <Slider.Thumb className="block h-6 w-6 rounded-full border-2 border-accent bg-white shadow-lg outline-none transition-transform hover:scale-110 focus-visible:ring-4 focus-visible:ring-accent/40" />
+                </Slider.Root>
+                <div className="mt-3 grid grid-cols-5 gap-2">
+                  {HOLDS.map((d) => <button key={d} onClick={() => setDays(d)} aria-pressed={d === days} className={`h-10 rounded-full border text-xs font-semibold num transition-colors ${d === days ? "border-white/30 bg-white/10 text-foreground" : "border-borderLine text-muted hover:text-foreground"}`}>{d}d</button>)}
+                </div>
+              </div>
             </div>
 
             <div>
               <div className="rounded-2xl bg-background border border-borderLine p-5 text-center">
                 <div className={`font-heading font-extrabold text-4xl num ${p.net >= 0 ? "" : "text-muted"}`}>{p.net >= 0 ? "" : "-"}{usd(Math.abs(p.net))}</div>
-                <div className="text-sm text-muted mt-1 num">Net after {days} days · {signedPct(p.netAprPct, 1)} APR</div>
+                <div className="text-sm text-muted mt-1 num">Net after {days} {days === 1 ? "day" : "days"} · {signedPct(p.netAprPct, 1)} APR on size</div>
               </div>
-              <dl className="mt-4 grid grid-cols-2 gap-x-6 text-sm">
+              <dl className="mt-4 grid sm:grid-cols-2 gap-x-6 text-sm">
                 <KV k="Funding earned" v={usd(p.funding)} />
-                <KV k="Trading costs" v={`-${usd(p.costs)}`} />
                 <KV k="Funding per day" v={usd(p.perDay)} />
+                <KV k="Round-trip costs" v={`-${usd(p.costs)}`} />
+                <KV k="Costs as % of size" v={pct(p.costPct, 3)} />
+                {o.type === "spot-perp" && <KV k="Spot price impact" v={pct(p.impactPct, 3)} />}
                 <KV k="Breakeven" v={hours(Number.isFinite(p.breakevenHours) ? p.breakevenHours : null)} />
+                <KV k="Funding APR" v={signedPct(o.grossAprPct, 2)} />
+                <KV k="Size vs open interest" v={pct(p.oiShare * 100, 2)} />
               </dl>
-              <p className="mt-4 text-xs text-muted">Projects today&apos;s {o.asset} funding forward. Rates reset every settlement and can turn negative.</p>
+              {(late || p.oiShare > m.assumptions.maxOiShare || !o.tradable) && (
+                <p className="mt-4 text-xs text-foreground/80">
+                  {!o.tradable ? "The scanner blocks this pair: " + (o.flags.find((f) => f.level === "block")?.text ?? "it fails a risk check") + ". " : ""}
+                  {late ? "Costs take longer than this hold to earn back. " : ""}
+                  {p.oiShare > m.assumptions.maxOiShare ? `This size is over ${m.assumptions.maxOiShare * 100}% of the venue's open interest, so fills will be worse than shown.` : ""}
+                </p>
+              )}
+              <p className="mt-3 text-xs text-muted">Projects today&apos;s {o.asset} funding forward at a constant rate. Costs are fees, bid-ask and pool impact at this size, paid once. Rates reset every settlement and can turn negative. Perp legs also need margin on top of the size.</p>
             </div>
           </div>
         )}

@@ -21,7 +21,7 @@ Solana now has perp order books that pay funding every hour, and deep spot pools
 | **Analytics** | Every token on Solana perp DEXes in one live monitor with logos, search and filters. Tap a row for both legs, the full cost breakdown, every risk check, the token's rate on each venue, its Solana pools and 30 days of hedge risk. A position calculator projects any pair for your size and holding period. |
 | **Trade** | Deposit USDC or USDT and receive jUSDC or jUSDT, request a withdrawal, claim test tokens from the program faucet. Real devnet transactions with decoded errors. |
 | **Portfolio** | Value, earnings from your own on-chain history, a live withdrawal countdown and claim. |
-| **Ledger** | Every harvest, deposit and withdrawal decoded from program events, linked to Solscan. |
+| **Ledger** | Every harvest, deposit and withdrawal decoded from program events, 15 per page with token logos, linked to Solscan. |
 | **Governance** | Admin, keeper, fees, caps, delay and insurance balances read live from the program, plus the path to mainnet. |
 | **Docs, Blog** | Methodology, program reference, keeper rules. |
 
@@ -40,7 +40,7 @@ CoinGecko data drives every number Janus shows and every trade the keeper makes.
 | `GET /onchain/networks/solana/pools/multi/{pools}` | Pool fee tiers. |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` | 30 days of hourly prices for hedge volatility and a liquidation-safe leverage cap. |
 
-Every screen that shows CoinGecko data carries the attribution required by the CoinGecko attribution guide.
+Every screen that shows CoinGecko data carries the attribution required by the CoinGecko attribution guide. A few perps track assets CoinGecko has no coin for (currencies, commodities, some stocks); those show the currency's flag from flagcdn or the listed company's logo from Financial Modeling Prep instead.
 
 ## How Solana is used
 
@@ -86,10 +86,16 @@ npm run keeper:once             # one cycle
 npm run keeper                  # every 30 minutes
 ```
 
-End-to-end check against devnet with your own wallet (faucet, deposit, request, wait, claim):
+End-to-end check against devnet with your own wallet (faucet, deposit, request, wait, claim). It withdraws only what it deposited:
 
 ```bash
 SMOKE_KEYPAIR=~/.config/solana/id.json npm run smoke:devnet
+```
+
+Seed both vaults with test stablecoins (ordinary deposits, visible on the Ledger):
+
+```bash
+SEED_KEYPAIR=~/.config/solana/id.json npm run seed:devnet -- 5000
 ```
 
 ## Deploy
@@ -106,7 +112,7 @@ SMOKE_KEYPAIR=~/.config/solana/id.json npm run smoke:devnet
 | `GET /api/market/venues` | Which Solana perp DEXes CoinGecko tracks, markets used, spot DEXes scanned |
 | `GET /api/market/hedge?pool=<address>` | 30 days of hourly pool prices, volatility, max short-leg leverage |
 | `GET /api/vault` | Config, vaults, trailing APY, TVL history |
-| `GET /api/ledger?kind=YieldHarvested&user=<address>` | Decoded program events |
+| `GET /api/ledger?kind=YieldHarvested&user=<address>` | Decoded program events with each event's asset and CoinGecko logo |
 | `GET /api/logos?ids=usd-coin` or `?symbols=SOL,JUP` | CoinGecko logos |
 | `GET /api/keeper/status` | Keeper key, balances, rules and a dry run of the next cycle |
 | `POST /api/keeper/tick` | One keeper cycle (Bearer `CRON_SECRET`) |

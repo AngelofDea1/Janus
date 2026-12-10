@@ -47,7 +47,7 @@ interface CgExchangeDetail { name: string; image: string; url: string; open_inte
 
 /** One exchange with every unexpired market, mapped to the shape of the /derivatives tickers. */
 export async function getExchangeTickers(id: string): Promise<{ detail: CgExchangeDetail; tickers: CgDerivativeTicker[] }> {
-  const d = await cg<CgExchangeDetail>(`/derivatives/exchanges/${encodeURIComponent(id)}?include_tickers=unexpired`, 60);
+  const d = await cg<CgExchangeDetail>(`/derivatives/exchanges/${encodeURIComponent(id)}?include_tickers=unexpired`, 30);
   const tickers = (d.tickers ?? []).map((t) => ({
     market: d.name, exchange_id: id, symbol: t.symbol, index_id: t.base, coin_id: t.coin_id ?? null,
     price: t.last ?? 0, contract_type: t.contract_type, index: t.index, basis: t.index_basis_percentage,
@@ -140,10 +140,13 @@ export async function getSpotLeg(asset: string, mint: string): Promise<SpotLeg |
 /** Solana DEXes CoinGecko indexes on-chain. */
 export async function getSolanaDexes(): Promise<{ id: string; name: string }[]> {
   const out: { id: string; name: string }[] = [];
-  for (let page = 1; page <= 3; page++) {
-    const j = await cg<{ data: { id: string; attributes: { name: string } }[] }>(`/onchain/networks/solana/dexes?page=${page}`, 86_400);
-    out.push(...j.data.map((d) => ({ id: d.id, name: d.attributes.name })));
-    if (j.data.length < 100) break;
+  // the list is paginated and the page size is not documented, so read pages until one comes back empty or repeats
+  const seen = new Set<string>();
+  for (let page = 1; page <= 10; page++) {
+    const j = await cg<{ data: { id: string; attributes: { name: string } }[] }>(`/onchain/networks/solana/dexes?page=${page}`, 86_400).catch(() => ({ data: [] }));
+    const fresh = (j.data ?? []).filter((d) => !seen.has(d.id));
+    if (!fresh.length) break;
+    for (const d of fresh) { seen.add(d.id); out.push({ id: d.id, name: d.attributes.name }); }
   }
   return out;
 }

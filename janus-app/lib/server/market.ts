@@ -3,7 +3,7 @@ import {
   type Assumptions, type Opportunity, type Quote, type SpotLeg,
 } from "../funding";
 import { fillPoolFees, getCoinMeta, getDerivativeExchangeIds, getExchangeTickers, getSolanaDexes, getSolanaMints, getSpotLeg, getXStocks } from "./coingecko";
-import { kindOf, type AssetKind } from "../assets";
+import { assetName, fallbackLogo, kindOf, type AssetKind } from "../assets";
 
 export interface TokenInfo { asset: string; coinId: string | null; kind: AssetKind; name: string; image: string | null; price: number | null; change24h: number | null; mint: string | null; spotLabel: string | null }
 export interface VenueInfo { key: string; name: string; intervalH: number; takerPct: number; verified: boolean; note: string; image: string | null; url: string | null; markets: number; openInterestUsd: number }
@@ -70,7 +70,7 @@ export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSna
     const x = xstocks[asset];
     const kind: AssetKind = x ? (kindOf(asset, false) === "index" ? "index" : "stock") : kindOf(asset, Boolean(m));
     tokens[asset] = {
-      asset, coinId: v.coinId, kind, name: x ? x.name.replace(/\s*xStock$/i, "") : m?.name ?? asset, image: m?.image ?? null,
+      asset, coinId: v.coinId, kind, name: x ? x.name.replace(/\s*xStock$/i, "") : m?.name ?? assetName(asset, kind), image: m?.image ?? fallbackLogo(asset, kind),
       price: m?.current_price ?? null, change24h: m?.price_change_percentage_24h ?? null,
       mint: v.coinId ? mints[v.coinId] ?? null : null, spotLabel: x ? x.symbol : null,
     };

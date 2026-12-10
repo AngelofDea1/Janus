@@ -1,5 +1,7 @@
 import React from "react";
+import Blocks from "@/components/Blocks";
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getPost, POSTS } from "@/lib/posts";
@@ -21,17 +23,12 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
       <Link href="/blog" className="inline-flex items-center gap-2 h-10 text-sm text-muted hover:text-foreground transition-colors"><ArrowLeft className="w-4 h-4" /> Blog</Link>
       <div className="mt-4 text-xs text-muted">{post.date}</div>
       <h1 className="mt-2 font-heading font-extrabold text-4xl sm:text-5xl tracking-tight text-balance">{post.title}</h1>
-      <article className="mt-10 space-y-5 leading-relaxed">
-        {post.blocks.map((b, k) => {
-          if ("h" in b) return <h2 key={k} className="pt-4 font-heading font-bold text-2xl">{b.h}</h2>;
-          if ("p" in b) return <p key={k} className="text-foreground/80">{b.p}</p>;
-          if ("note" in b) return <p key={k} className="rounded-2xl border border-borderLine bg-panel p-4 text-sm text-muted">{b.note}</p>;
-          if ("code" in b) return <pre key={k} className="rounded-2xl border border-borderLine bg-panel p-4 text-sm font-mono overflow-x-auto"><code>{b.code}</code></pre>;
-          const Tag = "ol" in b ? "ol" : "ul";
-          const items = "ol" in b ? b.ol : b.ul;
-          return <Tag key={k} className={`space-y-2 pl-5 text-foreground/80 ${Tag === "ol" ? "list-decimal" : "list-disc"} marker:text-muted`}>{items.map((it) => <li key={it} className="pl-1">{it}</li>)}</Tag>;
-        })}
-      </article>
+      {post.cover && !post.blocks.some((b) => "img" in b && b.img === post.cover) && (
+        <div className="mt-8 overflow-hidden rounded-3xl border border-borderLine">
+          <Image src={post.cover} alt="" width={1600} height={700} priority sizes="(min-width: 768px) 720px, 100vw" className="w-full h-auto" />
+        </div>
+      )}
+      <Blocks blocks={post.blocks} />
       <div className="mt-14"><Link href="/app" className={btnPrimary}>Launch App</Link></div>
     </PageShell>
   );

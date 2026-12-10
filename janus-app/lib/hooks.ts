@@ -43,11 +43,14 @@ export function useJson<T>(url: string | null, ms = 30_000) {
 
 export const useProtocol = () => useJson<ProtocolState>("/api/vault", 20_000);
 export const useMarket = (notional?: number, hold?: number) =>
-  useJson<Market>(`/api/market${notional || hold ? `?${new URLSearchParams({ ...(notional ? { notional: String(notional) } : {}), ...(hold ? { hold: String(hold) } : {}) })}` : ""}`, 60_000);
+  useJson<Market>(`/api/market${notional || hold ? `?${new URLSearchParams({ ...(notional ? { notional: String(notional) } : {}), ...(hold ? { hold: String(hold) } : {}) })}` : ""}`, 30_000);
 export const useLedger = (q: { kind?: string; user?: string } = {}) => {
   const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
-  return useJson<{ events: VaultEvent[] }>(`/api/ledger${p ? `?${p}` : ""}`, 20_000);
+  return useJson<{ events: LedgerRow[] }>(`/api/ledger${p ? `?${p}` : ""}`, 20_000);
 };
+
+/** A ledger event with the vault's symbol, the asset it concerns and that asset's CoinGecko logo. */
+export type LedgerRow = VaultEvent & { symbol: string; asset: string; image: string | null };
 
 export interface UserVault { sol: number; asset: number; shares: number; requests: RequestState[]; faucetAt: number }
 

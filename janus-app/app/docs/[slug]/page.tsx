@@ -1,4 +1,5 @@
 import React from "react";
+import Blocks from "@/components/Blocks";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -26,21 +27,7 @@ export default async function DocPage({ params }: { params: Promise<{ slug: stri
       <p className="mt-3 text-muted">{doc.blurb} · {doc.read}</p>
 
 
-      <article className="mt-10 space-y-5 leading-relaxed">
-        {doc.blocks.map((b, k) => {
-          if ("h" in b) return <h2 key={k} id={slugify(b.h)} className="pt-6 font-heading font-bold text-2xl scroll-mt-28">{b.h}</h2>;
-          if ("p" in b) return <p key={k} className="text-foreground/80">{b.p}</p>;
-          if ("note" in b) return <p key={k} className="rounded-2xl border border-borderLine bg-panel p-4 text-sm text-muted">{b.note}</p>;
-          if ("code" in b) return <pre key={k} className="rounded-2xl border border-borderLine bg-panel p-4 text-sm font-mono overflow-x-auto"><code>{b.code}</code></pre>;
-          const Tag = "ol" in b ? "ol" : "ul";
-          const items = "ol" in b ? b.ol : b.ul;
-          return (
-            <Tag key={k} className={`space-y-2 pl-5 text-foreground/80 ${Tag === "ol" ? "list-decimal" : "list-disc"} marker:text-muted`}>
-              {items.map((it) => <li key={it} className="pl-1">{it}</li>)}
-            </Tag>
-          );
-        })}
-      </article>
+      <Blocks blocks={doc.blocks} anchors />
 
       <div className="mt-16 grid sm:grid-cols-2 gap-3">
         {prev ? <Link href={`/docs/${prev.slug}`} className="rounded-3xl border border-borderLine bg-panel hover:bg-white/[0.03] p-5 transition-colors"><div className="text-xs text-muted inline-flex items-center gap-1"><ArrowLeft className="w-3.5 h-3.5" /> Previous</div><div className="mt-1 font-heading font-bold">{prev.title}</div></Link> : <span />}

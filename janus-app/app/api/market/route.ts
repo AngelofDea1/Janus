@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   };
   try {
     const m = await getMarket({ notional: num("notional", 100, 10_000_000), holdHours: num("hold", 1, 24 * 90) });
-    return json(serialiseMarket(m), 60);
+    return json(serialiseMarket(m), 30);
   } catch (e) {
     return fail(e);
   }
