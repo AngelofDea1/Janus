@@ -1,42 +1,55 @@
-import { clusterApiUrl, Connection, type ConfirmedSignatureInfo } from "@solana/web3.js";
+import { clusterApiUrl, Connection } from "@solana/web3.js";
 import { CLUSTER, PROGRAM_ID, ASSET_LIST, type AssetSymbol } from "../config";
 import { fetchConfig, fetchVault, parseEvents, vaultPda, type VaultEvent, type VaultState, type ConfigState } from "../vault";
 
 /** Server RPC. SOLANA_RPC_URL can hold a private (keyed) endpoint that never reaches the browser. */
 export const serverConnection = () =>
-  new Connection(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL || clusterApiUrl(CLUSTER), "confirmed");
+  new Connection(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL || clusterApiUrl(CLUSTER), {
+    commitment: "confirmed",
+    // fail fast on 429 instead of stacking retries inside a serverless function
+    disableRetryOnRateLimit: true,
+  });
+
+/** The public devnet endpoint rate-limits hard, so read less from it than from a keyed RPC. */
+const privateRpc = () => Boolean(process.env.SOLANA_RPC_URL || (process.env.NEXT_PUBLIC_RPC_URL && !process.env.NEXT_PUBLIC_RPC_URL.includes("api.devnet.solana.com")));
 
 const memo = new Map<string, { at: number; v: unknown }>();
 async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.v as T;
-  const v = await load();
-  memo.set(key, { at: Date.now(), v });
-  return v;
+  try {
+    const v = await load();
+    memo.set(key, { at: Date.now(), v });
+    return v;
+  } catch (e) {
+    if (hit) return hit.v as T; // serve the last good value if the RPC is having a moment
+    throw e;
+  }
 }
 
-/** Program events from the most recent transactions, newest first. */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Program events from the most recent transactions, newest first. Returns what it could read if the RPC throttles. */
 export function getEvents(limit = 200): Promise<VaultEvent[]> {
-  return cached(`events:${limit}`, 20_000, async () => {
+  const fast = privateRpc();
+  const want = fast ? limit : Math.min(limit, 60);
+  return cached(`events:${want}`, fast ? 20_000 : 60_000, async () => {
     const conn = serverConnection();
-    const sigs: ConfirmedSignatureInfo[] = [];
-    let before: string | undefined;
-    while (sigs.length < limit) {
-      const page = await conn.getSignaturesForAddress(PROGRAM_ID, { limit: Math.min(1000, limit - sigs.length), before });
-      if (!page.length) break;
-      sigs.push(...page);
-      before = page[page.length - 1].signature;
-      if (page.length < 1000) break;
-    }
-    const ok = sigs.filter((s) => !s.err);
+    const sigs = (await conn.getSignaturesForAddress(PROGRAM_ID, { limit: want })).filter((s) => !s.err);
     const events: VaultEvent[] = [];
-    for (let i = 0; i < ok.length; i += 25) {
-      const chunk = ok.slice(i, i + 25);
-      const txs = await conn.getTransactions(chunk.map((s) => s.signature), { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+    const width = fast ? 8 : 2;
+    let throttled = 0;
+    for (let i = 0; i < sigs.length; i += width) {
+      const chunk = sigs.slice(i, i + width);
+      const txs = await Promise.all(chunk.map((s) =>
+        conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => { throttled++; return null; })));
       txs.forEach((tx, k) => {
         if (tx?.meta?.logMessages) events.push(...parseEvents(tx.meta.logMessages, chunk[k].signature, tx.blockTime ?? chunk[k].blockTime ?? null));
       });
+      if (throttled > 4) break;
+      if (!fast) await sleep(150);
     }
+    if (!events.length && throttled) throw new Error("The Solana RPC is rate limiting. Try again in a moment.");
     return events.sort((a, b) => b.ts - a.ts);
   });
 }
