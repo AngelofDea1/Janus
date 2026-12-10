@@ -7,7 +7,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import NumberFlow from "@number-flow/react";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import ConnectWallet from "@/components/ConnectWallet";
-import { ASSETS, HAS_FAUCET, type AssetSymbol } from "@/lib/config";
+import { ASSETS, CIRCLE_FAUCET, HAS_FAUCET, faucetKind, type AssetSymbol } from "@/lib/config";
 import { instructions, toBase } from "@/lib/vault";
 import { useNow, useProtocol, useSend, useUserVault, useLogos } from "@/lib/hooks";
 import { amount as fmt, duration, pct, usd } from "@/lib/format";
@@ -40,6 +40,7 @@ export default function TradePage() {
   const paused = protocol.data?.config.paused ?? false;
   const noSol = user.data !== null && user.data.sol < 0.003;
   const faucetWait = user.data ? Math.max(0, user.data.faucetAt - now) : 0;
+  const circle = faucetKind(symbol) === "circle";
   const pending = user.data?.requests.filter((r) => !r.completed) ?? [];
 
   const cta = paused && mode === "deposit" ? "Deposits are paused"
@@ -115,10 +116,12 @@ export default function TradePage() {
         <Card className="mt-4 w-full max-w-md p-4 sm:p-5">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="font-semibold text-sm">Test {symbol}</div>
-              <div className="text-xs text-muted mt-0.5">{faucetWait > 0 ? `Next claim in ${duration(faucetWait)}` : "10,000 every 6 hours from the program faucet"}</div>
+              <div className="font-semibold text-sm">{circle ? "Devnet USDC from Circle" : `Test ${symbol}`}</div>
+              <div className="text-xs text-muted mt-0.5">{circle ? "Real devnet USDC from Circle's faucet. Pick Solana Devnet and paste your address." : faucetWait > 0 ? `Next claim in ${duration(faucetWait)}` : "10,000 every 6 hours from the program faucet"}</div>
             </div>
-            <button onClick={claimFaucet} disabled={!!busy || faucetWait > 0 || noSol} className="h-11 px-5 shrink-0 rounded-full border border-white/20 hover:bg-white/5 disabled:opacity-40 text-sm font-semibold transition-colors">Claim</button>
+            {circle
+              ? <a href={CIRCLE_FAUCET} target="_blank" rel="noreferrer" onClick={() => publicKey && navigator.clipboard?.writeText(publicKey.toBase58()).catch(() => {})} className="h-11 px-5 shrink-0 rounded-full border border-white/20 hover:bg-white/5 text-sm font-semibold inline-flex items-center gap-1 transition-colors">Get USDC <ArrowUpRight className="w-4 h-4" /></a>
+              : <button onClick={claimFaucet} disabled={!!busy || faucetWait > 0 || noSol} className="h-11 px-5 shrink-0 rounded-full border border-white/20 hover:bg-white/5 disabled:opacity-40 text-sm font-semibold transition-colors">Claim</button>}
           </div>
           {noSol && (
             <div className="mt-4 pt-4 border-t border-borderLine flex items-center justify-between gap-4 text-sm">

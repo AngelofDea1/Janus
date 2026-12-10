@@ -8,20 +8,22 @@
  *     (paper-traded legs at live rates, entry and exit costs spread over the holding period).
  *  4. Settles that amount on-chain with `harvest_yield`; the program sends the insurance cut to the insurance account.
  *
- * On devnet the hedge legs are not opened on real venues; the PnL is computed from real market data and the
- * settlement is a real Solana transaction. On mainnet the venue adapters replace step 3 with realised PnL.
+ * The pick's Pacifica leg is held as a real position on Pacifica (testnet by default, see ./hedge.ts) when an
+ * agent key is configured. Solana spot pools have no devnet liquidity, so the spot leg stays paper-traded, and the
+ * PnL settled on devnet is computed from real mainnet market data. On mainnet, realised PnL replaces step 3.
  */
 import { BN } from "../anchor";
 import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
 import { Keypair, LAMPORTS_PER_SOL, sendAndConfirmTransaction, Transaction } from "@solana/web3.js";
 import bs58 from "bs58";
-import { ASSETS, ASSET_LIST, HAS_FAUCET, type AssetSymbol } from "../config";
+import { ASSETS, ASSET_LIST, CIRCLE_FAUCET, faucetKind, type AssetSymbol } from "../config";
 import { accruedPnl, type Opportunity } from "../funding";
 import { claimPda, configPda, fetchConfig, fetchVault, getProgram, insurancePda, vaultPda, vaultTokensPda, faucetReadyAt } from "../vault";
 import { serverConnection } from "./chain";
 import { getMarket } from "./market";
 import { getEvents } from "./chain";
 import { accrualStart, type DepositEvent } from "../accrual";
+import { syncHedge, type HedgeState } from "./hedge";
 
 export const KEEPER_RULES = {
   /** Share of vault assets the keeper deploys; the rest stays idle for withdrawals. */
@@ -56,6 +58,8 @@ export interface TickResult {
   pick: { route: string; asset: string; type: string; grossAprPct: number; netAprPct: number; breakevenHours: number } | null;
   actions: { asset: AssetSymbol; status: "harvested" | "skipped" | "would-harvest" | "error"; reason?: string; amount?: number; signature?: string; hours?: number }[];
   notes: string[];
+  /** The live perp leg on Pacifica, when PACIFICA_* is configured. */
+  hedge?: HedgeState;
 }
 
 export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promise<TickResult> {
@@ -73,6 +77,8 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
   const market = await getMarket();
   // only venues whose settlement interval and fees are confirmed
   const pick = market.opportunities.find((o) => o.tradable && o.verified && o.netAprPct >= KEEPER_RULES.minNetAprPct);
+  // hold the pick's Pacifica leg as a real position (testnet by default); with no pick, hold nothing
+  res.hedge = await syncHedge(pick ?? null, dryRun);
   if (!pick) { res.notes.push("No pair on a verified Solana venue clears the risk checks and the minimum net APR right now"); return res; }
   res.pick = { route: routeLabel(pick), asset: pick.asset, type: pick.type, grossAprPct: pick.grossAprPct, netAprPct: pick.netAprPct, breakevenHours: pick.breakevenHours };
 
@@ -108,8 +114,10 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
       try { bal = Number((await conn.getTokenAccountBalance(keeperAta)).value.amount); } catch { /* no account yet */ }
       const tx = new Transaction();
       if (bal < Number(base.toString())) {
-        // devnet: top the keeper's yield wallet up from the public faucet (10,000 test tokens every 6 hours)
-        const ready = HAS_FAUCET && (await faucetReadyAt(conn, keeper.publicKey, ASSETS[a.symbol].mint)) <= Date.now();
+        // devnet: top the keeper's yield wallet up from the program faucet (10,000 test tokens every 6 hours).
+        // Circle USDC cannot be minted by the program: fund the keeper at faucet.circle.com instead.
+        if (faucetKind(a.symbol) === "circle") { res.actions.push({ asset: a.symbol, status: "skipped", reason: `Keeper needs Circle devnet USDC for yield: send some to ${keeper.publicKey.toBase58()} from ${CIRCLE_FAUCET}` }); continue; }
+        const ready = faucetKind(a.symbol) === "program" && (await faucetReadyAt(conn, keeper.publicKey, ASSETS[a.symbol].mint)) <= Date.now();
         if (!ready) { res.actions.push({ asset: a.symbol, status: "skipped", reason: "Keeper yield wallet is empty and the faucet is cooling down" }); continue; }
         tx.add(await program.methods.faucet().accountsPartial({ user: keeper.publicKey, config: configPda(), mint: ASSETS[a.symbol].mint, userToken: keeperAta, claim: claimPda(ASSETS[a.symbol].mint, keeper.publicKey) }).instruction());
       } else {

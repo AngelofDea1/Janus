@@ -69,8 +69,9 @@ The pricing engine is `janus-app/lib/funding.ts`, pure functions with tests (`np
 
 ## Devnet: what is real and what is simulated
 
-- **Real:** CoinGecko market data, every transaction, balance, share price, insurance cut and ledger entry.
-- **Simulated:** the hedge legs. On devnet the keeper does not open positions on Pacifica or swap on Jupiter. It computes what the best verified pair earned on 80% of vault assets since the last harvest, at live rates with costs spread over the hold, and settles that amount on-chain. Each harvest records the pair and its gross spread. When nothing passes, the keeper does nothing.
+- **Real:** CoinGecko market data, every Solana transaction, balance, share price, insurance cut and ledger entry. USDC is Circle's devnet USDC from faucet.circle.com (Tether has no devnet token, so USDT is the program's test mint).
+- **Real, on a testnet:** the perp leg. When the pick has a Pacifica leg, the keeper holds it as a real position on Pacifica testnet (`test-api.pacifica.fi`), placed with an API agent key that signs orders and never sees the wallet key. Analytics shows the live position. See `lib/server/hedge.ts` and `lib/server/pacifica.ts`.
+- **Simulated:** the spot leg, because Solana DEX pools have no devnet liquidity, and the PnL settled on-chain, which is priced from live mainnet CoinGecko data rather than testnet fills: the keeper computes what the best verified pair earned on 80% of vault assets since the last harvest, with costs spread over the hold, and settles that amount. Each harvest records the pair and its gross spread. When nothing passes, the keeper does nothing.
 
 ## Run it
 
@@ -98,7 +99,19 @@ End-to-end check against devnet with your own wallet (faucet, deposit, request, 
 SMOKE_KEYPAIR=~/.config/solana/id.json npm run smoke:devnet
 ```
 
-Seed both vaults with test stablecoins (ordinary deposits, visible on the Ledger):
+Check the Pacifica perp leg (reads the account, and with `--trade` opens and closes a small SOL short):
+
+```bash
+npm run pacifica:check -- --trade
+```
+
+Create the Circle devnet USDC vault (one time, admin key), then set `NEXT_PUBLIC_JANUS_USDC_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`:
+
+```bash
+ADMIN_KEYPAIR=../janus-program/keys/deployer.json npm run vault:circle
+```
+
+Seed both vaults (ordinary deposits, visible on the Ledger):
 
 ```bash
 SEED_KEYPAIR=~/.config/solana/id.json npm run seed:devnet -- 5000

@@ -1,12 +1,12 @@
 import { getEvents } from "@/lib/server/chain";
 import { getCoinMetaBySymbols } from "@/lib/server/coingecko";
 import { fail, json } from "@/lib/server/http";
-import { ASSETS } from "@/lib/config";
+import { ASSETS, LEGACY_MINTS } from "@/lib/config";
 import { vaultPda } from "@/lib/vault";
 
 export const dynamic = "force-dynamic";
 
-const VAULT_SYMBOL = Object.fromEntries(Object.values(ASSETS).map((a) => [vaultPda(a.mint).toBase58(), a.symbol]));
+const VAULT_SYMBOL = Object.fromEntries([...LEGACY_MINTS, ...Object.values(ASSETS)].map((a) => [vaultPda(a.mint).toBase58(), a.symbol]));
 const routeAsset = (route: string) => (route.match(/^([A-Za-z0-9]+)/)?.[1] ?? "").toUpperCase();
 
 /**

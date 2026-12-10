@@ -255,7 +255,8 @@ const KV = ({ k, v }: { k: string; v: string }) => (
 function VaultSection() {
   const p = useProtocol();
   const [sym, setSym] = useState<"USDC" | "USDT">("USDC");
-  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[] } }>("/api/keeper/status", 60_000);
+  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[]; hedge?: HedgeView } }>("/api/keeper/status", 60_000);
+  const hedge = keeper.data?.next.hedge;
   const v = p.data?.vaults.find((x) => x.symbol === sym);
   const next = keeper.data?.next;
   return (
@@ -279,7 +280,33 @@ function VaultSection() {
           {next?.pick ? <>Keeper&apos;s next trade: <span className="text-foreground font-medium">{next.pick.route}</span> at {pct(next.pick.netAprPct, 1)} net APR.</> : next?.notes?.[0] ?? "Keeper is idle."}
         </p>
       )}
+      {hedge?.enabled && <HedgeCard h={hedge} />}
     </>
+  );
+}
+
+interface HedgeView { enabled: boolean; network: string; app: string; account: string | null; positions: { symbol: string; side: "bid" | "ask"; amount: string; entry_price: string; funding: string }[]; note?: string }
+
+/** The keeper's real perp leg on Pacifica, read from Pacifica's API. */
+function HedgeCard({ h }: { h: HedgeView }) {
+  return (
+    <Card className="mt-4 p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-heading font-bold">Live perp leg on Pacifica {h.network}</div>
+        <a href={h.app} target="_blank" rel="noreferrer" className="text-xs text-muted hover:text-foreground">Open Pacifica</a>
+      </div>
+      {h.positions.length === 0 ? <p className="mt-2 text-sm text-muted">{h.note ?? "No open position. The keeper opens the pick's Pacifica leg on its next cycle."}</p> : (
+        <dl className="mt-3 grid sm:grid-cols-2 gap-x-6 text-sm">
+          {h.positions.map((p) => (
+            <React.Fragment key={p.symbol + p.side}>
+              <KV k={`${p.side === "ask" ? "Short" : "Long"} ${p.symbol}`} v={`${p.amount} at ${p.entry_price}`} />
+              <KV k="Cumulative funding" v={`${Number(p.funding) >= 0 ? "+" : ""}${Number(p.funding).toFixed(4)} USDC`} />
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+      <p className="mt-3 text-xs text-muted">Real orders signed by an API agent key on Pacifica {h.network}. Account <span className="addr">{h.account?.slice(0, 4)}…{h.account?.slice(-4)}</span>.</p>
+    </Card>
   );
 }
 

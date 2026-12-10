@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, sendAndConfirmTransaction, Transaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { ASSETS, RPC_URL } from "../lib/config";
+import { ASSETS, faucetKind, RPC_URL } from "../lib/config";
 import { faucetReadyAt, fetchUserRequests, fetchVault, instructions, toBase, tokenBalance, vaultPda } from "../lib/vault";
 
 const path = (process.env.SMOKE_KEYPAIR || "~/.config/solana/id.json").replace("~", homedir());
@@ -22,7 +22,7 @@ const step = (s: string) => console.log(`\n> ${s}`);
 console.log("wallet", user.publicKey.toBase58(), (await conn.getBalance(user.publicKey)) / LAMPORTS_PER_SOL, "SOL");
 const mint = ASSETS[sym].mint;
 
-if ((await faucetReadyAt(conn, user.publicKey, mint)) <= Date.now()) {
+if (faucetKind(sym) === "program" && (await faucetReadyAt(conn, user.publicKey, mint)) <= Date.now()) {
   step("faucet");
   console.log(await send([await instructions.faucet(conn, user.publicKey, sym)]));
 }
@@ -33,8 +33,8 @@ const before = (await fetchVault(conn, sym))!;
 const shareAta = getAssociatedTokenAddressSync(new PublicKey(before.shareMint), user.publicKey);
 const sharesHeld = async () => Number((await conn.getTokenAccountBalance(shareAta).catch(() => ({ value: { amount: "0" } }))).value.amount);
 const held = await sharesHeld();
-step(`deposit 100 USDC at share price ${before.sharePrice}`);
-console.log(await send(await instructions.deposit(conn, user.publicKey, sym, toBase(100, 6))));
+step(`deposit 10 USDC at share price ${before.sharePrice}`);
+console.log(await send(await instructions.deposit(conn, user.publicKey, sym, toBase(10, 6))));
 
 // withdraw only the shares this run minted, so any existing position of this wallet stays in the vault
 const shares = (await sharesHeld()) - held;
