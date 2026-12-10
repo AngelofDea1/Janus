@@ -121,3 +121,8 @@ export function useNow(ms = 1000) {
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(i); }, [ms]);
   return now;
 }
+
+/** CoinGecko logos for coin ids, e.g. useLogos(["usd-coin", "tether"]). */
+export function useLogos(ids: string[]) {
+  return useJson<Record<string, { symbol: string; name: string; image: string }>>(ids.length ? `/api/logos?ids=${ids.join(",")}` : null, 0).data ?? {};
+}

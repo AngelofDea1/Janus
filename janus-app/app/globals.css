@@ -95,3 +95,5 @@ input[type="number"] {
 }
 
 .font-mono, .addr { font-family: var(--font-mono); font-feature-settings: "zero" 0; }
+
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }

@@ -59,10 +59,8 @@ export function Empty({ title, body, action }: { title: string; body?: string; a
   );
 }
 
-export const btnPrimary =
-  "inline-flex items-center justify-center gap-2 h-12 px-7 rounded-full bg-accent hover:bg-accentHover disabled:opacity-40 disabled:hover:bg-accent text-white font-semibold transition-colors";
-export const btnGhost =
-  "inline-flex items-center justify-center gap-2 h-12 px-7 rounded-full border border-white/20 hover:bg-white/5 font-semibold transition-colors";
+export { btnPrimary, btnGhost } from "@/lib/ui";
+import { btnGhost } from "@/lib/ui";
 
 /** Segmented tabs: keyboard + screen-reader friendly via Radix. */
 export function Segmented({ value, onValueChange, items, children }: {
@@ -97,13 +95,13 @@ export function ErrorState({ text, onRetry }: { text: string; onRetry?: () => vo
 }
 
 /** Two-option pill switch used for the USDC / USDT vault. */
-export function Toggle<T extends string>({ value, options, onChange, label }: { value: T; options: readonly T[]; onChange: (v: T) => void; label: string }) {
+export function Toggle<T extends string>({ value, options, onChange, label, icons }: { value: T; options: readonly T[]; onChange: (v: T) => void; label: string; icons?: Partial<Record<T, React.ReactNode>> }) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex p-1 rounded-full bg-panel border border-borderLine">
       {options.map((o) => (
         <button key={o} role="radio" aria-checked={o === value} onClick={() => onChange(o)}
-          className={`h-10 min-w-20 px-4 rounded-full text-sm font-semibold transition-colors ${o === value ? "bg-white/10 text-foreground" : "text-muted hover:text-foreground"}`}>
-          {o}
+          className={`h-10 min-w-20 px-4 rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors ${o === value ? "bg-white/10 text-foreground" : "text-muted hover:text-foreground"}`}>
+          {icons?.[o]}{o}
         </button>
       ))}
     </div>

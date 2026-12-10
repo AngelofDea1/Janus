@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getPost, POSTS } from "@/lib/posts";
-import { btnPrimary, PageShell } from "@/components/ui/kit";
+import { PageShell } from "@/components/ui/kit";
+import { btnPrimary } from "@/lib/ui";
 
 export const dynamicParams = false;
 export const generateStaticParams = () => POSTS.map((p) => ({ slug: p.slug }));

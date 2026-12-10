@@ -1,265 +1,251 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import AreaChart from "@/components/ui/AreaChart";
 import CoinGeckoCredit from "@/components/CoinGeckoCredit";
-import { Card, Empty, ErrorState, PageHeader, PageShell, SectionTitle, Segmented, Skeleton, StatCell, StatRow, TabPanel, Toggle } from "@/components/ui/kit";
+import TokenLogo from "@/components/TokenLogo";
+import OpportunityDialog from "@/components/OpportunityDialog";
+import { Card, Empty, ErrorState, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
 import { useJson, useMarket, useProtocol, type Market } from "@/lib/hooks";
+import { projectPosition } from "@/lib/funding";
 import { amount, compactUsd, hours, pct, signedPct, timeAgo, usd } from "@/lib/format";
-import { ASSETS_TRACKED, type TrackedAsset } from "@/lib/funding";
 
 type Opp = Market["opportunities"][number];
-type Q = Market["quotes"][number];
-
-const HOLDS = [{ v: 24, l: "1 day" }, { v: 72, l: "3 days" }, { v: 168, l: "7 days" }, { v: 336, l: "14 days" }, { v: 720, l: "30 days" }];
-const SIZES = [5_000, 25_000, 100_000, 500_000];
+const PAGE = 10;
 
 export default function AnalyticsPage() {
-  const [tab, setTab] = useState("opportunities");
-  const [size, setSize] = useState(25_000);
-  const [hold, setHold] = useState(336);
-  const market = useMarket(size, hold);
+  const market = useMarket();
+  const m = market.data;
+  const [open, setOpen] = useState<Opp | null>(null);
+  const [modelId, setModelId] = useState<string | null>(null);
+  const calcRef = useRef<HTMLDivElement>(null);
+
+  const best = m?.opportunities.find((o) => o.tradable) ?? m?.opportunities[0];
+  const model = (id: string) => {
+    setModelId(id);
+    setOpen(null);
+    setTimeout(() => calcRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+  };
 
   return (
     <PageShell wide>
-      <PageHeader title="Analytics" sub="Live funding across venues, the cost of capturing it, and the vault's on-chain record." />
-      <Segmented value={tab} onValueChange={setTab} items={[{ value: "opportunities", label: "Opportunities" }, { value: "rates", label: "Funding rates" }, { value: "vault", label: "Vault" }]}>
-        <TabPanel value="opportunities">
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-6">
-            <Select label="Size per leg" value={size} onChange={setSize} options={SIZES.map((s) => ({ v: s, l: compactUsd(s) }))} />
-            <Select label="Hold for" value={hold} onChange={setHold} options={HOLDS} />
-          </div>
-          <Opportunities m={market.data} error={market.error} loading={market.loading} reload={market.reload} />
-        </TabPanel>
-        <TabPanel value="rates"><Rates m={market.data} error={market.error} reload={market.reload} /></TabPanel>
-        <TabPanel value="vault"><VaultTab /></TabPanel>
-      </Segmented>
+      <PageHeader title="Analytics" sub="Live funding on Solana perp DEXes, what it costs to capture, and the vault's on-chain record." />
+
+      {!m ? (market.error ? <Card><ErrorState text={market.error} onRetry={market.reload} /></Card> : <Skeleton className="h-24 rounded-3xl" />) : (
+        <StatRow cols={4}>
+          <StatCell label="Best net APR" value={best ? signedPct(best.netAprPct, 1) : "None"} hint={best ? `${best.asset} on ${best.short.venue.name}` : undefined} />
+          <StatCell label="Tokens scanned" value={m.stats.tokens.toLocaleString()} hint={`${m.stats.markets} markets on ${m.venues.length} DEXes`} />
+          <StatCell label="Avg funding APR" value={signedPct(m.stats.oiWeightedAprPct, 1)} hint="Weighted by open interest" />
+          <StatCell label="Perp open interest" value={compactUsd(m.stats.openInterestUsd)} hint="Solana perp DEXes" />
+        </StatRow>
+      )}
+
+      <Monitor m={m} loading={market.loading} onOpen={setOpen} />
+      <div ref={calcRef} className="scroll-mt-28"><Calculator m={m} selected={modelId} onSelect={setModelId} /></div>
+      <VaultSection />
+      {m && <Method m={m} />}
+      {m && <OpportunityDialog m={m} opp={open} onClose={() => setOpen(null)} onModel={model} />}
     </PageShell>
   );
 }
 
-function Select<T extends number>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { v: T; l: string }[] }) {
-  return (
-    <label className="h-12 pl-4 pr-2 rounded-full border border-borderLine bg-panel inline-flex items-center gap-2 text-sm">
-      <span className="text-muted">{label}</span>
-      <span className="relative">
-        <select value={value} onChange={(e) => onChange(Number(e.target.value) as T)} className="appearance-none bg-transparent font-semibold pr-7 pl-1 h-10 outline-none cursor-pointer">
-          {options.map((o) => <option key={o.v} value={o.v} className="bg-panel">{o.l}</option>)}
-        </select>
-        <ChevronDown className="w-4 h-4 absolute right-1 top-1/2 -translate-y-1/2 pointer-events-none text-muted" />
-      </span>
-    </label>
-  );
-}
+function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; onOpen: (o: Opp) => void }) {
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState<"All pairs" | "Passing">("All pairs");
+  const [limit, setLimit] = useState(PAGE);
+  const rows = useMemo(() => {
+    const s = q.trim().toUpperCase();
+    // one row per token: its best route. Other routes show in the detail popup and the calculator.
+    const seen = new Set<string>();
+    const best = (m?.opportunities ?? []).filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true)));
+    return best.filter((o) => (only === "All pairs" || o.tradable) && (!s || o.asset.includes(s) || (m?.tokens[o.asset]?.name ?? "").toUpperCase().includes(s)));
+  }, [m, q, only]);
+  useEffect(() => setLimit(PAGE), [q, only]);
+  const venueImg = (key: string) => m?.venues.find((v) => v.key === key)?.image ?? null;
 
-const legName = (o: Opp) => (o.long ? `Long ${o.long.venue.name}` : `Long ${o.spotLabel ?? "spot on Solana"}`);
-
-function Opportunities({ m, error, loading, reload }: { m: Market | null; error: string | null; loading: boolean; reload: () => void }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  if (!m) return error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <div className="space-y-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20 rounded-3xl" />)}</div>;
-  const list = m.opportunities;
-  const tradable = list.filter((o) => o.tradable).length;
   return (
     <>
-      <p className="text-center text-sm text-muted mb-5">{tradable} of {list.length} pairs clear every risk check after costs. {loading ? "Refreshing…" : `Updated ${timeAgo(m.updatedAt)}.`}</p>
-      {!list.length ? <Card><Empty title="No pairs right now" body="No asset has two venues with enough open interest. Try again shortly." /></Card> : (
-        <div className="space-y-3">
-          {list.map((o) => {
-            const open = openId === o.id;
-            return (
-              <Card key={o.id} className="overflow-hidden">
-                <button onClick={() => setOpenId(open ? null : o.id)} aria-expanded={open} className="w-full text-left p-4 sm:p-5 flex items-center gap-4 hover:bg-white/[0.02] transition-colors">
-                  <div className="w-14 shrink-0 font-heading font-bold text-lg">{o.asset}</div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">Short {o.short.venue.name} · {legName(o)}</div>
-                    <div className="text-xs text-muted mt-0.5">{o.type === "perp-perp" ? "Perp vs perp" : "Spot vs perp"} · breakeven {hours(o.breakevenHours)}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className={`font-heading font-bold num ${o.tradable ? "text-foreground" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</div>
-                    <div className="text-xs text-muted num">net APR</div>
-                  </div>
-                  <ChevronDown className={`w-4 h-4 text-muted shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
-                </button>
-                {open && (
-                  <div className="px-4 sm:px-5 pb-5 grid md:grid-cols-2 gap-x-8 gap-y-4 border-t border-borderLine pt-4">
-                    <dl className="text-sm space-y-2">
-                      <KV k="Gross spread" v={`${pct(o.grossAprPct, 2)} APR (${(o.grossHourlyPct * 8).toFixed(4)}% per 8h)`} />
-                      <KV k={`Short ${o.short.venue.name}`} v={`${signedPct(o.short.ratePct, 4)} every ${o.short.venue.intervalH}h`} />
-                      {o.long && <KV k={`Long ${o.long.venue.name}`} v={`${signedPct(o.long.ratePct, 4)} every ${o.long.venue.intervalH}h`} />}
-                      {o.costBreakdown.map((c) => <KV key={c.label} k={c.label} v={`${c.pct.toFixed(3)}%`} />)}
-                      <KV k="Net over the hold" v={`${o.netUsd >= 0 ? "" : "-"}${usd(Math.abs(o.netUsd))} on ${compactUsd(m.assumptions.notional)}`} strong />
-                      <KV k={o.long ? "Entry price gap" : "Perp basis to index"} v={signedPct(o.entryGapPct, 3)} />
-                    </dl>
-                    <div>
-                      <div className="text-xs text-muted mb-2">Risk checks</div>
-                      {o.flags.length ? (
-                        <ul className="space-y-2">
-                          {o.flags.map((f) => (
-                            <li key={f.text} className="flex gap-2 text-sm">
-                              <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${f.level === "block" ? "bg-error" : f.level === "warn" ? "bg-warning" : "bg-white/30"}`} aria-hidden />
-                              <span><span className="sr-only">{f.level}: </span>{f.text}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p className="text-sm">All checks pass.</p>}
-                    </div>
-                  </div>
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
-      <Assumptions m={m} />
-    </>
-  );
-}
-
-const KV = ({ k, v, strong }: { k: string; v: string; strong?: boolean }) => (
-  <div className="flex justify-between gap-4"><dt className="text-muted">{k}</dt><dd className={`num text-right ${strong ? "font-semibold" : ""}`}>{v}</dd></div>
-);
-
-function Assumptions({ m }: { m: Market }) {
-  return (
-    <details className="mt-8 rounded-3xl border border-borderLine bg-panel p-5 group">
-      <summary className="cursor-pointer list-none flex items-center justify-between font-heading font-bold min-h-11">How these numbers are built <ChevronDown className="w-4 h-4 text-muted transition-transform group-open:rotate-180" /></summary>
-      <div className="mt-3 space-y-3 text-sm text-muted leading-relaxed">
-        <p>Funding comes from the CoinGecko derivatives feed as a percent per settlement. Each venue settles on its own clock, so every rate is divided by that venue&apos;s interval before anything is compared, then multiplied by 8,760 hours for APR.</p>
-        <p>Costs are a full round trip: open and close on both legs at the taker fee, plus the bid-ask spread CoinGecko reports. Spot legs add the Solana pool fee and a constant-product price impact estimate against the liquidity CoinGecko tracks, which overstates impact on concentrated pools.</p>
-        <p>A pair is blocked if a leg has under {compactUsd(m.assumptions.minOpenInterest)} open interest, if costs take longer than the hold to earn back, or if spot impact is above 1%. Drift is excluded since its April 2026 exploit.</p>
-        <div className="overflow-x-auto -mx-1">
-          <table className="w-full text-xs num">
-            <thead><tr className="text-left"><th className="py-2 px-1 font-medium">Venue</th><th className="px-1 font-medium">Type</th><th className="px-1 font-medium">Settles every</th><th className="px-1 font-medium text-right">Taker fee</th></tr></thead>
-            <tbody>{m.venues.map((v) => <tr key={v.key} className="border-t border-borderLine"><td className="py-2 px-1 text-foreground">{v.name}</td><td className="px-1">{v.kind}</td><td className="px-1">{v.intervalH}h</td><td className="px-1 text-right">{v.takerPct}%</td></tr>)}</tbody>
-          </table>
-        </div>
-        <p>Fees are base-tier taker rates and can be lower with volume. Intervals are each venue&apos;s documented default; a few markets settle more often during volatile periods.</p>
+      <SectionTitle right={m && <span className="text-xs text-muted num">{loading ? "Refreshing" : `Updated ${timeAgo(m.updatedAt)}`}</span>}>Live market monitor</SectionTitle>
+      <div className="flex flex-col sm:flex-row gap-3 mb-4">
+        <label className="flex-1 h-12 px-4 rounded-full border border-borderLine bg-panel flex items-center gap-2 focus-within:border-accent/60">
+          <Search className="w-4 h-4 text-muted shrink-0" aria-hidden />
+          <span className="sr-only">Search tokens</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a token" className="w-full bg-transparent outline-none text-sm placeholder:text-muted/60" />
+        </label>
+        <Toggle label="Filter" value={only} options={["All pairs", "Passing"] as const} onChange={setOnly} />
       </div>
-      <CoinGeckoCredit onchain className="mt-4" />
-    </details>
-  );
-}
 
-function Rates({ m, error, reload }: { m: Market | null; error: string | null; reload: () => void }) {
-  const [asset, setAsset] = useState<TrackedAsset>("SOL");
-  const rows = useMemo(() => (m?.quotes ?? []).filter((q) => q.asset === asset).sort((a, b) => b.hourlyPct - a.hourlyPct), [m, asset]);
-  const spot = m?.spot[asset];
-  return (
-    <>
-      <div className="flex flex-wrap justify-center gap-2 mb-6">
-        {ASSETS_TRACKED.map((a) => (
-          <button key={a} onClick={() => setAsset(a)} aria-pressed={a === asset} className={`h-10 px-4 rounded-full text-sm font-semibold border transition-colors ${a === asset ? "bg-white/10 border-white/20" : "border-borderLine text-muted hover:text-foreground"}`}>{a}</button>
-        ))}
-      </div>
-      {!m ? (error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <Skeleton className="h-72 rounded-3xl" />) : (
-        <>
-          <Card className="overflow-x-auto">
-            {rows.length === 0 ? <Empty title={`No live ${asset} perps`} body="None of the tracked venues reported this market in the last hour." /> : (
-              <table className="w-full text-sm num min-w-[640px]">
-                <thead>
-                  <tr className="text-left text-xs text-muted">
-                    <th className="py-3 pl-5 pr-2 font-medium">Venue</th><th className="px-2 font-medium text-right">Rate</th><th className="px-2 font-medium text-right">APR</th>
-                    <th className="px-2 font-medium text-right">Open interest</th><th className="px-2 font-medium text-right">24h volume</th><th className="px-2 font-medium text-right">Bid-ask</th><th className="pl-2 pr-5 font-medium text-right">Basis</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((q: Q) => (
-                    <tr key={q.venue.key} className="border-t border-borderLine">
-                      <td className="py-3.5 pl-5 pr-2"><div className="font-medium">{q.venue.name}</div><div className="text-xs text-muted">{q.symbol} · every {q.venue.intervalH}h</div></td>
-                      <td className="px-2 text-right">{signedPct(q.ratePct, 4)}</td>
-                      <td className="px-2 text-right font-semibold">{signedPct(q.aprPct, 1)}</td>
-                      <td className="px-2 text-right">{compactUsd(q.openInterest)}</td>
-                      <td className="px-2 text-right">{compactUsd(q.volume24h)}</td>
-                      <td className="px-2 text-right">{q.bidAskPct.toFixed(3)}%</td>
-                      <td className="pl-2 pr-5 text-right">{signedPct(q.basisPct, 3)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Card>
-          <CoinGeckoCredit className="mt-3 text-center" />
-          <SectionTitle>Solana spot leg</SectionTitle>
-          {spot ? (
-            <StatRow cols={4}>
-              <StatCell label="Deepest pool" value={spot.poolName.replace(/\s+\d+(\.\d+)?%$/, "")} hint={spot.dex} />
-              <StatCell label="Pool liquidity" value={compactUsd(spot.reserveUsd)} />
-              <StatCell label="Pool fee" value={`${spot.feePct}%`} hint={spot.feeKnown ? undefined : "Assumed"} />
-              <StatCell label="24h volume" value={compactUsd(spot.volume24h)} />
-            </StatRow>
-          ) : <Card><Empty title="No Solana pool found" body={`CoinGecko returned no pool for ${asset} on Solana right now.`} /></Card>}
-          <HedgeRisk asset={asset} />
-        </>
-      )}
-    </>
-  );
-}
-
-function HedgeRisk({ asset }: { asset: TrackedAsset }) {
-  const r = useJson<{ series: { t: number; c: number }[]; risk: { annualVolPct: number; dailyMovePct: number; maxLeverage: number } | null }>(`/api/market/hedge?asset=${asset}`, 0);
-  const series = useMemo(() => (r.data?.series ?? []).map((p) => ({ t: p.t, v: p.c })), [r.data]);
-  return (
-    <>
-      <SectionTitle>Hedge risk, 30 days</SectionTitle>
-      <Card className="p-5">
-        {r.error && !r.data ? <ErrorState text={r.error} onRetry={r.reload} /> : !r.data ? <Skeleton className="h-56" /> : series.length < 2 ? <Empty title="Not enough price history" /> : (
-          <>
-            <AreaChart data={series} format={(v) => usd(v, v < 1 ? 6 : 2)} />
-            {r.data.risk && (
-              <div className="mt-5 grid grid-cols-3 gap-2 text-center">
-                <div><div className="font-heading font-bold num">{pct(r.data.risk.annualVolPct, 0)}</div><div className="text-xs text-muted mt-1">Annualised volatility</div></div>
-                <div><div className="font-heading font-bold num">{pct(r.data.risk.dailyMovePct, 1)}</div><div className="text-xs text-muted mt-1">4-sigma daily move</div></div>
-                <div><div className="font-heading font-bold num">{r.data.risk.maxLeverage}x</div><div className="text-xs text-muted mt-1">Max short-leg leverage</div></div>
+      <Card className="overflow-hidden">
+        {!m ? <div className="p-5 space-y-3">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12" />)}</div>
+          : rows.length === 0 ? <Empty title={q ? "No token matches" : "Nothing passes right now"} body={q ? "Try another symbol." : "Funding on Solana perps is too low to cover costs at the moment. Janus waits."} />
+          : (
+            <>
+              <div className="hidden md:grid grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] gap-4 px-5 py-3 text-xs text-muted border-b border-borderLine">
+                <span>Token</span><span>Short</span><span>Long</span><span className="text-right">Spread APR</span><span className="text-right">Net APR</span><span />
               </div>
-            )}
-            <p className="mt-4 text-xs text-muted text-center">The short leg must survive a move like this without liquidation. Leverage is capped so a 4-sigma day uses at most 75% of margin.</p>
-          </>
-        )}
+              {rows.slice(0, limit).map((o) => {
+                const tok = m.tokens[o.asset];
+                return (
+                  <button key={o.id} onClick={() => onOpen(o)} className="w-full text-left grid grid-cols-[1fr_auto_20px] md:grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] items-center gap-4 px-5 py-3.5 border-b last:border-b-0 border-borderLine hover:bg-white/[0.03] transition-colors">
+                    <span className="flex items-center gap-3 min-w-0">
+                      <TokenLogo src={tok?.image} label={o.asset} size={30} />
+                      <span className="min-w-0">
+                        <span className="block font-semibold">{o.asset}</span>
+                        <span className="block text-xs text-muted truncate md:hidden">{o.short.venue.name} · {o.long ? o.long.venue.name : `${o.spot?.dex} spot`}</span>
+                        <span className="hidden md:block text-xs text-muted truncate">{tok?.name ?? o.asset}</span>
+                      </span>
+                    </span>
+                    <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
+                      <TokenLogo src={venueImg(o.short.venue.key)} label={o.short.venue.name} size={20} />
+                      <span className="truncate">{o.short.venue.name}</span>
+                      <span className="text-muted num">{signedPct(o.short.aprPct, 1)}</span>
+                    </span>
+                    <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
+                      {o.long ? (<><TokenLogo src={venueImg(o.long.venue.key)} label={o.long.venue.name} size={20} /><span className="truncate">{o.long.venue.name}</span><span className="text-muted num">{signedPct(o.long.aprPct, 1)}</span></>)
+                        : (<><TokenLogo src={tok?.image} label={o.asset} size={20} /><span className="truncate">Spot on {o.spot?.dex}</span></>)}
+                    </span>
+                    <span className="hidden md:block text-right text-sm num">{signedPct(o.grossAprPct, 1)}</span>
+                    <span className="text-right">
+                      <span className={`block font-semibold num ${o.tradable ? "" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</span>
+                      <span className="block text-[11px] text-muted md:hidden">{o.tradable ? "net APR" : "blocked"}</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-muted" aria-hidden />
+                  </button>
+                );
+              })}
+            </>
+          )}
       </Card>
+      {m && rows.length > limit && (
+        <div className="mt-4 flex justify-center"><button onClick={() => setLimit(rows.length)} className="h-11 px-5 rounded-full border border-borderLine text-sm font-semibold hover:bg-white/5">Show all {rows.length}</button></div>
+      )}
       <CoinGeckoCredit onchain className="mt-3 text-center" />
     </>
   );
 }
 
-function VaultTab() {
-  const p = useProtocol();
-  const [sym, setSym] = useState<"USDC" | "USDT">("USDC");
-  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[]; actions?: { asset: string; status: string; amount?: number; reason?: string }[] } }>("/api/keeper/status", 60_000);
-  if (!p.data) return p.error ? <Card><ErrorState text={p.error} onRetry={p.reload} /></Card> : <Skeleton className="h-72 rounded-3xl" />;
-  const v = p.data.vaults.find((x) => x.symbol === sym);
-  const next = keeper.data?.next;
+const SIZES = [1_000, 10_000, 50_000, 250_000];
+
+function Calculator({ m, selected, onSelect }: { m: Market | null; selected: string | null; onSelect: (id: string) => void }) {
+  const [size, setSize] = useState(10_000);
+  const [days, setDays] = useState(14);
+  const list = m?.opportunities ?? [];
+  const o = list.find((x) => x.id === selected) ?? list.find((x) => x.tradable) ?? list[0];
+  const p = o ? projectPosition(o, size, days * 24) : null;
+  const tok = o ? m?.tokens[o.asset] : null;
+
   return (
     <>
-      <StatRow cols={4}>
-        <StatCell label="Total TVL" value={usd(p.data.tvl, 0)} />
-        <StatCell label="Yield paid" value={usd(p.data.totalYield)} />
-        <StatCell label="Insurance fund" value={usd(p.data.insurance)} />
-        <StatCell label="Harvests" value={p.data.harvests.toLocaleString()} />
-      </StatRow>
-      <div className="flex justify-center mt-8 mb-4"><Toggle label="Vault" value={sym} options={["USDC", "USDT"] as const} onChange={setSym} /></div>
-      {v ? (
-        <Card className="p-5">
-          {v.history.length > 1 ? <AreaChart data={v.history} format={(x) => `${amount(x)} ${sym}`} /> : <Empty title="No history yet" body="TVL history builds from deposits and harvests." />}
-          <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-            <div><div className="font-heading font-bold num">{v.sharePrice.toFixed(6)}</div><div className="text-xs text-muted mt-1">{v.share} price</div></div>
-            <div><div className="font-heading font-bold num">{v.apyWindowDays ? pct(v.apyPct) : "None yet"}</div><div className="text-xs text-muted mt-1">Trailing APY</div></div>
-            <div><div className="font-heading font-bold num">{v.depositors}</div><div className="text-xs text-muted mt-1">Recent depositors</div></div>
-            <div><div className="font-heading font-bold num">{v.lastHarvest ? timeAgo(v.lastHarvest) : "Never"}</div><div className="text-xs text-muted mt-1">Last harvest</div></div>
-          </div>
-        </Card>
-      ) : <Card><Empty title="Vault not found on this cluster" /></Card>}
+      <SectionTitle>Position calculator</SectionTitle>
+      <Card className="p-5 sm:p-6">
+        {!m || !o || !p ? <Skeleton className="h-48" /> : (
+          <div className="grid lg:grid-cols-[1fr_1.1fr] gap-6 lg:gap-10">
+            <div className="space-y-5">
+              <label className="block">
+                <span className="text-sm text-muted">Pair</span>
+                <span className="mt-2 relative flex items-center h-12 rounded-2xl bg-background border border-borderLine focus-within:border-accent/60">
+                  <span className="pl-3"><TokenLogo src={tok?.image} label={o.asset} size={24} /></span>
+                  <select value={o.id} onChange={(e) => onSelect(e.target.value)} className="appearance-none w-full h-full bg-transparent pl-2 pr-9 outline-none text-sm font-semibold cursor-pointer">
+                    {list.map((x) => <option key={x.id} value={x.id} className="bg-panel">{x.asset}: short {x.short.venue.name}, long {x.long ? x.long.venue.name : `${x.spot?.dex} spot`}</option>)}
+                  </select>
+                  <ChevronDown className="w-4 h-4 absolute right-3 text-muted pointer-events-none" />
+                </span>
+              </label>
+              <div>
+                <span className="text-sm text-muted">Size per leg</span>
+                <label className="mt-2 flex items-center h-12 px-4 rounded-2xl bg-background border border-borderLine focus-within:border-accent/60">
+                  <span className="text-muted mr-1">$</span>
+                  <input type="number" inputMode="decimal" min={0} value={size} onChange={(e) => setSize(Math.max(0, Number(e.target.value) || 0))} aria-label="Size per leg in USD" className="w-full bg-transparent outline-none font-semibold num" />
+                </label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {SIZES.map((s) => <button key={s} onClick={() => setSize(s)} className={`h-9 px-3 rounded-full border text-xs font-semibold ${s === size ? "border-white/30 bg-white/10" : "border-borderLine text-muted hover:text-foreground"}`}>{compactUsd(s)}</button>)}
+                </div>
+              </div>
+              <label className="block">
+                <span className="flex justify-between text-sm"><span className="text-muted">Hold for</span><span className="font-semibold num">{days} day{days > 1 ? "s" : ""}</span></span>
+                <input type="range" min={1} max={60} value={days} onChange={(e) => setDays(Number(e.target.value))} className="mt-3 w-full accent-[rgb(var(--theme-accent))] h-6" aria-label="Holding period in days" />
+              </label>
+            </div>
 
-      <SectionTitle>Keeper, next cycle</SectionTitle>
-      <Card className="p-5">
-        {!keeper.data ? (keeper.error ? <p className="text-sm text-muted">{keeper.error}</p> : <Skeleton className="h-16" />) : (
-          <div className="space-y-2 text-sm">
-            <p>{next?.pick ? <>Would trade <span className="font-semibold">{next.pick.route}</span> at {pct(next.pick.netAprPct, 1)} net APR.</> : (next?.notes?.[0] ?? "Nothing to do right now.")}</p>
-            {next?.actions?.map((x) => <p key={x.asset} className="text-muted num">{x.asset}: {x.status === "would-harvest" ? `would settle ${amount(x.amount ?? 0, 6)} ${x.asset}` : x.reason}</p>)}
-            <p className="text-xs text-muted num pt-2">Keeper {keeper.data.keeper.slice(0, 4)}…{keeper.data.keeper.slice(-4)} · {keeper.data.sol.toFixed(3)} SOL for fees</p>
+            <div>
+              <div className="rounded-2xl bg-background border border-borderLine p-5 text-center">
+                <div className={`font-heading font-extrabold text-4xl num ${p.net >= 0 ? "" : "text-muted"}`}>{p.net >= 0 ? "" : "-"}{usd(Math.abs(p.net))}</div>
+                <div className="text-sm text-muted mt-1 num">Net after {days} days · {signedPct(p.netAprPct, 1)} APR</div>
+              </div>
+              <dl className="mt-4 grid grid-cols-2 gap-x-6 text-sm">
+                <KV k="Funding earned" v={usd(p.funding)} />
+                <KV k="Trading costs" v={`-${usd(p.costs)}`} />
+                <KV k="Funding per day" v={usd(p.perDay)} />
+                <KV k="Breakeven" v={hours(Number.isFinite(p.breakevenHours) ? p.breakevenHours : null)} />
+              </dl>
+              <p className="mt-4 text-xs text-muted">Projects today&apos;s {o.asset} funding forward. Rates reset every settlement and can turn negative.</p>
+            </div>
           </div>
         )}
       </Card>
     </>
+  );
+}
+
+const KV = ({ k, v }: { k: string; v: string }) => (
+  <div className="flex justify-between gap-3 py-2.5 border-b border-borderLine"><dt className="text-muted">{k}</dt><dd className="font-medium num text-right">{v}</dd></div>
+);
+
+function VaultSection() {
+  const p = useProtocol();
+  const [sym, setSym] = useState<"USDC" | "USDT">("USDC");
+  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[] } }>("/api/keeper/status", 60_000);
+  const v = p.data?.vaults.find((x) => x.symbol === sym);
+  const next = keeper.data?.next;
+  return (
+    <>
+      <SectionTitle right={<Toggle label="Vault" value={sym} options={["USDC", "USDT"] as const} onChange={setSym} />}>Vault</SectionTitle>
+      <Card className="p-5">
+        {!p.data ? (p.error ? <ErrorState text={p.error} onRetry={p.reload} /> : <Skeleton className="h-56" />) : !v ? <Empty title="Vault not found on this cluster" /> : (
+          <>
+            {v.history.length > 1 ? <AreaChart data={v.history} format={(x) => `${amount(x)} ${sym}`} /> : <Empty title="No history yet" body="TVL history builds from deposits and harvests." />}
+            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
+              <Mini v={v.sharePrice.toFixed(6)} l={`${v.share} price`} />
+              <Mini v={v.apyWindowDays ? pct(v.apyPct) : "None yet"} l="Trailing APY" />
+              <Mini v={usd(v.totalYield)} l="Yield paid" />
+              <Mini v={v.lastHarvest ? timeAgo(v.lastHarvest) : "Never"} l="Last harvest" />
+            </div>
+          </>
+        )}
+      </Card>
+      {keeper.data && (
+        <p className="mt-3 text-center text-sm text-muted">
+          {next?.pick ? <>Keeper&apos;s next trade: <span className="text-foreground font-medium">{next.pick.route}</span> at {pct(next.pick.netAprPct, 1)} net APR.</> : next?.notes?.[0] ?? "Keeper is idle."}
+        </p>
+      )}
+    </>
+  );
+}
+
+const Mini = ({ v, l }: { v: string; l: string }) => (
+  <div><div className="font-heading font-bold num">{v}</div><div className="text-xs text-muted mt-1">{l}</div></div>
+);
+
+function Method({ m }: { m: Market }) {
+  return (
+    <details className="mt-12 rounded-3xl border border-borderLine bg-panel p-5 group">
+      <summary className="cursor-pointer list-none flex items-center justify-between font-heading font-bold min-h-11">How these numbers are built <ChevronDown className="w-4 h-4 text-muted transition-transform group-open:rotate-180" /></summary>
+      <div className="mt-3 space-y-3 text-sm text-muted leading-relaxed">
+        <p>Both legs live on Solana. The short leg is a perpetual on a Solana perp DEX. The long leg is the same token bought through Jupiter from Solana DEX pools, or a long perp on another Solana perp DEX.</p>
+        <p>Funding comes from the CoinGecko derivatives feed as a percent per settlement. Each rate is divided by its venue&apos;s settlement interval to get percent per hour, then multiplied by 8,760 for APR.</p>
+        <p>Costs are a full round trip: the taker fee to open and close each perp, its bid-ask spread, the pool fee on both swaps and a constant-product price impact estimate against the token&apos;s deepest Solana pools. Net APR spreads those costs over a {Math.round(m.assumptions.holdHours / 24)}-day hold.</p>
+        <p>A pair is blocked if a perp leg has under {compactUsd(m.assumptions.minOpenInterest)} open interest, if costs take longer than the hold to earn back, or if spot impact is above 1%. Drift is excluded since its April 2026 exploit, and Jupiter Perps has no funding rate.</p>
+        <div className="space-y-2 pt-1">
+          {m.venues.map((v) => (
+            <div key={v.key} className="flex items-center justify-between gap-4 rounded-2xl border border-borderLine px-4 py-3">
+              <span className="flex items-center gap-2 text-foreground"><TokenLogo src={v.image} label={v.name} size={22} />{v.name}</span>
+              <span className="text-xs num text-right">{v.markets} markets · every {v.intervalH}h · {v.takerPct}% taker{v.verified ? "" : " · not traded yet"}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <CoinGeckoCredit onchain className="mt-4" />
+    </details>
   );
 }

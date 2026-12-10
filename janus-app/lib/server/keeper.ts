@@ -45,7 +45,7 @@ export function loadKeeper(): Keypair | null {
 }
 
 export const routeLabel = (o: Opportunity) =>
-  (o.long ? `${o.asset} short ${o.short.venue.name} / long ${o.long.venue.name}` : `${o.asset} short ${o.short.venue.name} / long spot`).slice(0, 64);
+  (o.long ? `${o.asset} short ${o.short.venue.name} / long ${o.long.venue.name}` : `${o.asset} short ${o.short.venue.name} / long ${o.spot?.dex ?? "Solana"} spot`).slice(0, 64);
 
 export interface TickResult {
   ok: boolean;
@@ -69,8 +69,9 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
   }
 
   const market = await getMarket();
-  const pick = market.opportunities.find((o) => o.tradable && o.netAprPct >= KEEPER_RULES.minNetAprPct);
-  if (!pick) { res.notes.push("No pair clears the risk checks and the minimum net APR right now"); return res; }
+  // only venues whose settlement interval and fees are confirmed
+  const pick = market.opportunities.find((o) => o.tradable && o.verified && o.netAprPct >= KEEPER_RULES.minNetAprPct);
+  if (!pick) { res.notes.push("No pair on a verified Solana venue clears the risk checks and the minimum net APR right now"); return res; }
   res.pick = { route: routeLabel(pick), asset: pick.asset, type: pick.type, grossAprPct: pick.grossAprPct, netAprPct: pick.netAprPct, breakevenHours: pick.breakevenHours };
 
   if (keeper && !dryRun) {

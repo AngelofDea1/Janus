@@ -18,7 +18,6 @@ export default async function DocPage({ params }: { params: Promise<{ slug: stri
   if (!doc) notFound();
   const i = DOCS.findIndex((d) => d.slug === slug);
   const prev = DOCS[i - 1], next = DOCS[i + 1];
-  const toc = doc.blocks.filter((b): b is { h: string } => "h" in b);
 
   return (
     <PageShell>
@@ -26,11 +25,6 @@ export default async function DocPage({ params }: { params: Promise<{ slug: stri
       <h1 className="mt-4 font-heading font-extrabold text-4xl sm:text-5xl tracking-tight">{doc.title}</h1>
       <p className="mt-3 text-muted">{doc.blurb} · {doc.read}</p>
 
-      <nav aria-label="On this page" className="mt-8 flex flex-wrap gap-2">
-        {toc.map((t) => (
-          <a key={t.h} href={`#${slugify(t.h)}`} className="h-9 px-4 rounded-full border border-borderLine text-xs font-semibold text-muted hover:text-foreground hover:bg-white/5 inline-flex items-center transition-colors">{t.h}</a>
-        ))}
-      </nav>
 
       <article className="mt-10 space-y-5 leading-relaxed">
         {doc.blocks.map((b, k) => {

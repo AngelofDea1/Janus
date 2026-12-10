@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import HeroPlanet from "@/components/HeroPlanet";
 import CoinGeckoCredit from "@/components/CoinGeckoCredit";
+import TokenLogo from "@/components/TokenLogo";
 import { Reveal } from "@/components/landing/Reveal";
 import { Stat } from "@/components/landing/Stat";
 import { useLedger, useMarket, useProtocol } from "@/lib/hooks";
@@ -14,8 +15,8 @@ import { amount, isLegacyRoute, pct, signedPct, timeAgo } from "@/lib/format";
 import { explorerTx } from "@/lib/config";
 
 const STEPS = [
-  { t: "Scan", d: "Live funding, open interest and liquidity across ten venues, from CoinGecko." },
-  { t: "Hedge", d: "Short the perp that pays, long the same size elsewhere. Price moves cancel out." },
+  { t: "Scan", d: "Every token on Solana perp DEXes, with funding, open interest and pool liquidity from CoinGecko." },
+  { t: "Hedge", d: "Short the Solana perp that pays, buy the same size on Solana DEXes. Price moves cancel out." },
   { t: "Settle", d: "Profit lands in the vault on Solana. Your jUSDC is worth more each time." },
 ];
 
@@ -35,8 +36,10 @@ export default function Home() {
 
   const usdc = protocol.data?.vaults.find((v) => v.symbol === "USDC");
   const recent = (harvests.data?.events ?? []).filter((e) => e.kind === "YieldHarvested" && !isLegacyRoute(e.route)).slice(0, 4);
-  const top = (market.data?.opportunities ?? []).slice(0, 4);
-  const tape = (market.data?.quotes ?? []).filter((q) => q.openInterest > 5e7).sort((a, b) => b.openInterest - a.openInterest).slice(0, 16);
+  const seen = new Set<string>();
+  const top = (market.data?.opportunities ?? []).filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true))).slice(0, 4);
+  const tape = (market.data?.quotes ?? []).slice().sort((a, b) => b.openInterest - a.openInterest).slice(0, 18);
+  const logo = (asset: string) => market.data?.tokens[asset]?.image ?? null;
 
   return (
     <div className="relative overflow-x-hidden">
@@ -47,7 +50,7 @@ export default function Home() {
             Market-neutral yield.<br />On Solana.
           </motion.h1>
           <motion.p {...fade(0.15)} className="mt-6 max-w-md text-base sm:text-lg text-muted leading-relaxed text-balance">
-            Funding rate arbitrage, hedged on both sides and priced with live market data. Deposit USDC and let the spread do the work.
+            Funding rate arbitrage on Solana perp DEXes, hedged with spot on Solana DEXes. Deposit USDC and let the spread do the work.
           </motion.p>
           <motion.div {...fade(0.3)} className="mt-9 flex flex-col sm:flex-row items-center gap-3">
             <Link href="/app" className="group h-12 px-7 rounded-full bg-accent hover:bg-accentHover text-white font-semibold inline-flex items-center gap-2 transition-colors">
@@ -69,7 +72,8 @@ export default function Home() {
         <section className="border-y border-borderLine py-4" aria-label="Live funding rates">
           <Marquee speed={30} gradient={false} pauseOnHover play={!reduce}>
             {tape.map((q) => (
-              <span key={q.asset + q.venue.key} className="mx-7 text-sm num text-muted">
+              <span key={q.asset + q.venue.key} className="mx-6 inline-flex items-center gap-2 text-sm num text-muted">
+                <TokenLogo src={logo(q.asset)} label={q.asset} size={20} />
                 <span className="text-foreground font-semibold">{q.asset}</span> {q.venue.name} {signedPct(q.aprPct, 1)}
               </span>
             ))}
@@ -104,9 +108,12 @@ export default function Home() {
                 : <div className="p-5 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl bg-white/5 animate-pulse" />)}</div>
             ) : top.length === 0 ? <p className="p-6 text-sm text-muted text-center">No pairs right now.</p> : top.map((o) => (
               <div key={o.id} className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine">
-                <div className="min-w-0">
-                  <div className="font-semibold">{o.asset}</div>
-                  <div className="text-xs text-muted mt-0.5 truncate">Short {o.short.venue.name} · Long {o.long ? o.long.venue.name : "spot on Solana"}</div>
+                <div className="flex items-center gap-3 min-w-0">
+                  <TokenLogo src={logo(o.asset)} label={o.asset} size={32} />
+                  <div className="min-w-0">
+                    <div className="font-semibold">{o.asset}</div>
+                    <div className="text-xs text-muted mt-0.5 truncate">Short {o.short.venue.name} · Long {o.long ? o.long.venue.name : `${o.spot?.dex ?? "Solana"} spot`}</div>
+                  </div>
                 </div>
                 <div className="text-right shrink-0">
                   <div className={`text-sm font-semibold num ${o.tradable ? "" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</div>

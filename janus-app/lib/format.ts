@@ -27,3 +27,6 @@ export const duration = (ms: number) => {
 
 /** Harvests settled before the CoinGecko keeper (v1 routes) are kept on the ledger but labelled. */
 export const isLegacyRoute = (route: string) => !/ short .+ \/ long /.test(route);
+
+/** USD price with sensible precision for anything from BTC to BONK. */
+export const price = (n: number) => usd(n, n >= 1 ? 2 : n >= 0.01 ? 4 : n >= 0.0001 ? 6 : 8);

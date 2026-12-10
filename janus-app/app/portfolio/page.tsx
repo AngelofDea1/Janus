@@ -8,17 +8,20 @@ import { ArrowUpRight, Loader2 } from "lucide-react";
 import ConnectWallet from "@/components/ConnectWallet";
 import { ASSETS, explorerTx, type AssetSymbol } from "@/lib/config";
 import { instructions } from "@/lib/vault";
-import { useLedger, useNow, useProtocol, useSend, useUserVault } from "@/lib/hooks";
+import { useLedger, useNow, useProtocol, useSend, useUserVault, useLogos } from "@/lib/hooks";
 import { amount, duration, pct, timeAgo } from "@/lib/format";
+import TokenLogo from "@/components/TokenLogo";
 import { btnPrimary, Card, Empty, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
 
 const SYMBOLS = ["USDC", "USDT"] as const;
+const COIN_IDS = { USDC: "usd-coin", USDT: "tether" } as const;
 
 export default function PortfolioPage() {
   const { connection } = useConnection();
   const { publicKey, connected } = useWallet();
   const [symbol, setSymbol] = useState<AssetSymbol>("USDC");
   const protocol = useProtocol();
+  const logos = useLogos(["usd-coin", "tether"]);
   const user = useUserVault(symbol);
   const history = useLedger({ user: publicKey?.toBase58() });
   const { send, busy } = useSend();
@@ -57,7 +60,7 @@ export default function PortfolioPage() {
   return (
     <PageShell>
       <PageHeader title="Portfolio" sub="Your position in the Janus vault, read live from Solana." />
-      <div className="flex justify-center mb-6"><Toggle label="Vault asset" value={symbol} options={SYMBOLS} onChange={setSymbol} /></div>
+      <div className="flex justify-center mb-6"><Toggle label="Vault asset" value={symbol} options={SYMBOLS} onChange={setSymbol} icons={stableIcons(logos)} /></div>
 
       {!d ? <Skeleton className="h-24 rounded-3xl" /> : (
         <StatRow cols={3}>
@@ -135,4 +138,8 @@ export default function PortfolioPage() {
       {user.error && <p className="mt-6 text-center text-xs text-muted">{user.error}</p>}
     </PageShell>
   );
+}
+
+function stableIcons(logos: Record<string, { image: string }>) {
+  return Object.fromEntries(SYMBOLS.map((s) => [s, <TokenLogo key={s} src={logos[COIN_IDS[s]]?.image} label={s} size={20} />])) as Record<(typeof SYMBOLS)[number], React.ReactNode>;
 }

@@ -1,10 +1,15 @@
 /**
- * Funding-rate maths. Pure functions, shared by the API routes, the keeper and the tests.
+ * Funding-rate maths for a Solana-only strategy. Pure functions, shared by the API routes, the keeper and the tests.
+ *
+ * Both legs live on Solana:
+ *  - the short leg is a perpetual on a Solana perp DEX (Pacifica, Phoenix, GMTrade, Bullet),
+ *  - the long leg is spot bought through Jupiter from Solana DEX pools (Raydium, Orca, Meteora...),
+ *    or a long perp on another Solana perp DEX.
  *
  * Units, so the numbers stay right:
  *  - CoinGecko `/derivatives` returns `funding_rate` as a PERCENT per settlement (0.0043 = 0.0043%).
- *  - Venues settle on different intervals (Hyperliquid every 1h, Binance every 8h...). We convert every
- *    rate to percent PER HOUR before comparing, then annualise with 8,760 hours.
+ *  - Venues settle on different clocks. Every rate is converted to percent PER HOUR before comparing,
+ *    then annualised with 8,760 hours.
  *  - `spread` is the bid-ask spread in percent; `basis` is (perp - index) / index in percent;
  *    `open_interest` and `volume_24h` are USD.
  */
@@ -31,53 +36,40 @@ export interface CgDerivativeTicker {
 export interface Venue {
   key: string;
   name: string;
-  kind: "Solana DEX" | "Onchain DEX" | "CEX";
-  /** Settlement interval in hours, as each venue documents it. */
+  /** Settlement interval in hours. */
   intervalH: number;
-  /** Assumed taker fee in percent per fill, base tier. */
+  /** Base-tier taker fee, percent per fill. */
   takerPct: number;
   /** How CoinGecko names the market. */
   match: RegExp;
+  /** Interval and fee confirmed from the venue's own docs. The keeper only trades verified venues. */
+  verified: boolean;
+  note: string;
 }
 
-/** Venues the strategy is allowed to use. Anything else in the CoinGecko feed is ignored. */
+/** Solana perpetual DEXes. Anything else in the CoinGecko feed is ignored. */
 export const VENUES: Venue[] = [
-  { key: "pacifica", name: "Pacifica", kind: "Solana DEX", intervalH: 1, takerPct: 0.04, match: /pacifica/i },
-  { key: "hyperliquid", name: "Hyperliquid", kind: "Onchain DEX", intervalH: 1, takerPct: 0.045, match: /hyperliquid/i },
-  { key: "lighter", name: "Lighter", kind: "Onchain DEX", intervalH: 1, takerPct: 0.0, match: /^lighter/i },
-  { key: "dydx", name: "dYdX", kind: "Onchain DEX", intervalH: 1, takerPct: 0.05, match: /dydx/i },
-  { key: "aster", name: "Aster", kind: "Onchain DEX", intervalH: 8, takerPct: 0.035, match: /aster/i },
-  { key: "binance", name: "Binance", kind: "CEX", intervalH: 8, takerPct: 0.05, match: /^binance \(futures\)|binance_futures/i },
-  { key: "bybit", name: "Bybit", kind: "CEX", intervalH: 8, takerPct: 0.055, match: /^bybit/i },
-  { key: "okx", name: "OKX", kind: "CEX", intervalH: 8, takerPct: 0.05, match: /^okx|okex/i },
-  { key: "bitget", name: "Bitget", kind: "CEX", intervalH: 8, takerPct: 0.06, match: /^bitget/i },
-  { key: "gate", name: "Gate", kind: "CEX", intervalH: 8, takerPct: 0.05, match: /^gate/i },
+  { key: "pacifica", name: "Pacifica", intervalH: 1, takerPct: 0.04, match: /pacifica/i, verified: true, note: "Order book with on-chain settlement on Solana. Funding settles hourly." },
+  { key: "phoenix", name: "Phoenix", intervalH: 8, takerPct: 0.035, match: /^phoenix/i, verified: false, note: "Non-custodial order book on Solana. Settlement interval not yet confirmed from its docs." },
+  { key: "gmtrade", name: "GMTrade", intervalH: 1, takerPct: 0.06, match: /gmx.*solana|gmtrade/i, verified: false, note: "GMX-style pools on Solana. Funding and borrow fees work differently from order books." },
+  { key: "bullet", name: "Bullet", intervalH: 1, takerPct: 0.04, match: /^bullet/i, verified: false, note: "Solana order book. Interval not yet confirmed." },
 ];
 
-/** Drift was exploited on 1 April 2026 and is paused; never route to it. */
-export const EXCLUDED_MARKETS = /drift/i;
-
-export const ASSETS_TRACKED = ["SOL", "BTC", "ETH", "JUP", "JTO", "PYTH", "BONK", "WIF", "RAY", "RENDER"] as const;
-export type TrackedAsset = (typeof ASSETS_TRACKED)[number];
-
-/** Solana spot mints used for the spot leg (bought through Jupiter). */
-export const SOLANA_SPOT: Record<TrackedAsset, { mint: string; label: string }> = {
-  SOL: { mint: "So11111111111111111111111111111111111111112", label: "SOL" },
-  BTC: { mint: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", label: "cbBTC" },
-  ETH: { mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", label: "WETH (Wormhole)" },
-  JUP: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", label: "JUP" },
-  JTO: { mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", label: "JTO" },
-  PYTH: { mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", label: "PYTH" },
-  BONK: { mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", label: "BONK" },
-  WIF: { mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", label: "WIF" },
-  RAY: { mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", label: "RAY" },
-  RENDER: { mint: "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof", label: "RENDER" },
-};
+/** Never route to these. Drift was exploited on 1 April 2026; Jupiter Perps has no funding rate. */
+export const EXCLUDED_MARKETS = /drift|velocity|jupiter|flash|adrena|zeta/i;
 
 export const HOURS_PER_YEAR = 8760;
 
+/** Well-known Solana mints, used when CoinGecko's platform map has no Solana address (BTC, ETH, SOL). */
+export const SOLANA_MINT_OVERRIDES: Record<string, { mint: string; label: string }> = {
+  bitcoin: { mint: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", label: "cbBTC" },
+  ethereum: { mint: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", label: "WETH" },
+  solana: { mint: "So11111111111111111111111111111111111111112", label: "SOL" },
+};
+
 export interface Quote {
-  asset: TrackedAsset;
+  asset: string;
+  coinId: string | null;
   venue: Venue;
   symbol: string;
   price: number;
@@ -93,7 +85,7 @@ export interface Quote {
   lastTradedAt: number;
 }
 
-/** Linear stablecoin-margined perps. Symbols vary by venue: BTCUSDT, BTC-USDT-SWAP, BTC_USDT, BTC-PERP, BTC. */
+/** Linear stablecoin-margined perps. Symbols vary: SOL/USDC, SOLUSDC, SOL-PERP, SOL. */
 const STABLE_QUOTE = /(USDT|USDC|USD|PERP)/i;
 
 export function venueFor(t: Pick<CgDerivativeTicker, "market" | "exchange_id">): Venue | null {
@@ -102,28 +94,28 @@ export function venueFor(t: Pick<CgDerivativeTicker, "market" | "exchange_id">):
   return VENUES.find((v) => v.match.test(t.market) || (t.exchange_id ? v.match.test(t.exchange_id) : false)) ?? null;
 }
 
-/** Normalise the raw CoinGecko feed into comparable per-hour quotes. Keeps the deepest market per venue and asset. */
+const normAsset = (s: string) => s.toUpperCase().replace(/^1000+/, "").replace(/^K(?=[A-Z]{3,}$)/, "");
+
+/** Normalise the raw CoinGecko feed into comparable per-hour quotes on Solana venues. Keeps the deepest market per venue and asset. */
 export function toQuotes(tickers: CgDerivativeTicker[], nowSec = Date.now() / 1000): Quote[] {
   const best = new Map<string, Quote>();
   for (const t of tickers) {
     if (t.contract_type !== "perpetual" || t.expired_at) continue;
-    const asset = (t.index_id || "").toUpperCase().replace(/^1000+/, "") as TrackedAsset;
-    if (!ASSETS_TRACKED.includes(asset)) continue;
     if (t.funding_rate === null || t.funding_rate === undefined || !Number.isFinite(Number(t.funding_rate))) continue;
-    const sym = t.symbol.toUpperCase().replace(/[-_/ ]/g, "");
-    const base = asset;
-    const rest = sym.replace(/^1000+/, "").replace(base, "");
-    // keep bare symbols ("SOL") and stablecoin quotes; skip coin-quoted pairs like ETHBTC
-    if (rest && !STABLE_QUOTE.test(rest)) continue;
-    if (nowSec - t.last_traded_at > 3600) continue; // stale
+    if (nowSec - t.last_traded_at > 3 * 3600) continue; // stale
     const venue = venueFor(t);
     if (!venue) continue;
+    const asset = normAsset(t.index_id || "");
+    if (!asset) continue;
+    const sym = t.symbol.toUpperCase().replace(/[-_/ ]/g, "");
+    const rest = sym.replace(/^1000+/, "").replace(asset, "");
+    if (rest && !STABLE_QUOTE.test(rest)) continue;
+    const scale = /^1000+/.test(sym) ? Number(sym.match(/^1000+/)![0]) : 1;
     const ratePct = Number(t.funding_rate);
     const hourlyPct = ratePct / venue.intervalH;
-    // 1000BONKUSDT style contracts quote 1,000 tokens; bring the price back to one token
-    const scale = /^1000+/.test(sym) ? Number(sym.match(/^1000+/)![0]) : 1;
     const q: Quote = {
-      asset, venue, symbol: t.symbol, price: Number(t.price) / scale, ratePct, hourlyPct, aprPct: hourlyPct * HOURS_PER_YEAR,
+      asset, coinId: t.coin_id ?? null, venue, symbol: t.symbol, price: Number(t.price) / scale, ratePct, hourlyPct,
+      aprPct: hourlyPct * HOURS_PER_YEAR,
       openInterest: Number(t.open_interest ?? 0), volume24h: Number(t.volume_24h ?? 0),
       bidAskPct: Math.max(0, Number(t.spread ?? 0)), basisPct: Number(t.basis ?? 0), lastTradedAt: t.last_traded_at * 1000,
     };
@@ -137,53 +129,54 @@ export function toQuotes(tickers: CgDerivativeTicker[], nowSec = Date.now() / 10
 export interface Assumptions {
   /** USD per leg. */
   notional: number;
-  /** How long the pair is expected to stay open, in hours. Entry and exit costs are spread across this. */
+  /** Expected holding period, hours. Entry and exit costs are spread across it. */
   holdHours: number;
-  /** Minimum open interest on each leg, USD. */
+  /** Minimum open interest on a perp leg, USD. */
   minOpenInterest: number;
-  /** Max share of a leg's open interest we would take. */
+  /** Max share of a perp leg's open interest we would take. */
   maxOiShare: number;
 }
-export const DEFAULT_ASSUMPTIONS: Assumptions = { notional: 25_000, holdHours: 336, minOpenInterest: 2_000_000, maxOiShare: 0.01 };
+export const DEFAULT_ASSUMPTIONS: Assumptions = { notional: 10_000, holdHours: 336, minOpenInterest: 100_000, maxOiShare: 0.02 };
 
 export type Severity = "info" | "warn" | "block";
 export interface Flag { level: Severity; text: string }
 
+export interface SpotLeg { asset: string; poolName: string; dex: string; poolAddress: string; reserveUsd: number; totalReserveUsd: number; feePct: number; feeKnown?: boolean; volume24h: number }
+
 export interface Opportunity {
   id: string;
-  type: "perp-perp" | "spot-perp";
-  asset: TrackedAsset;
+  type: "spot-perp" | "perp-perp";
+  asset: string;
   short: Quote;
   long: Quote | null;
-  spotLabel?: string;
+  spot: SpotLeg | null;
   /** Funding earned per hour, percent of notional. */
   grossHourlyPct: number;
   grossAprPct: number;
   /** Round-trip cost (open + close both legs), percent of notional. */
   costPct: number;
   costBreakdown: { label: string; pct: number }[];
-  /** Net over the holding period, annualised. */
   netAprPct: number;
   netUsd: number;
   breakevenHours: number;
-  /** Price gap between the short and long leg at entry, percent. Positive helps (short is priced higher). */
+  /** Price gap between the short and long leg at entry, percent. Positive helps. */
   entryGapPct: number;
   flags: Flag[];
   tradable: boolean;
+  /** Every perp leg is on a venue whose interval and fees are confirmed. */
+  verified: boolean;
 }
 
-export interface SpotLeg { asset: TrackedAsset; poolName: string; dex: string; poolAddress: string; reserveUsd: number; totalReserveUsd: number; feePct: number; feeKnown?: boolean; volume24h: number }
-
-/** Constant-product price impact for buying `usd` out of a pool holding `reserveUsd` (both sides). Upper bound for CLMM pools. */
+/** Constant-product price impact for buying `usd` out of `reserveUsd` of liquidity (both sides). Upper bound for concentrated pools. */
 export const cpmmImpactPct = (usd: number, reserveUsd: number) => (reserveUsd > 0 ? (usd / (reserveUsd / 2 + usd)) * 100 : 100);
 
 function legFlags(q: Quote, a: Assumptions, side: "short" | "long"): Flag[] {
   const f: Flag[] = [];
-  if (q.openInterest < a.minOpenInterest) f.push({ level: "block", text: `${q.venue.name} ${side} leg open interest under $${(a.minOpenInterest / 1e6).toFixed(0)}M` });
+  if (q.openInterest < a.minOpenInterest) f.push({ level: "block", text: `${q.venue.name} ${side} leg has under $${Math.round(a.minOpenInterest / 1e3)}K open interest` });
   else if (a.notional > q.openInterest * a.maxOiShare) f.push({ level: "warn", text: `Size is over ${a.maxOiShare * 100}% of ${q.venue.name} open interest` });
-  if (q.bidAskPct > 0.1) f.push({ level: "warn", text: `Wide bid-ask on ${q.venue.name} (${q.bidAskPct.toFixed(2)}%)` });
-  if (Math.abs(q.basisPct) > 0.5) f.push({ level: "warn", text: `${q.venue.name} perp is ${q.basisPct.toFixed(2)}% from index` });
-  if (q.venue.kind === "CEX") f.push({ level: "info", text: `${q.venue.name} is custodial: funds sit with the exchange` });
+  if (q.bidAskPct > 0.15) f.push({ level: "warn", text: `Wide bid-ask on ${q.venue.name} (${q.bidAskPct.toFixed(2)}%)` });
+  if (Math.abs(q.basisPct) > 0.5) f.push({ level: "warn", text: `${q.venue.name} perp is ${q.basisPct.toFixed(2)}% from its index` });
+  if (!q.venue.verified) f.push({ level: "info", text: `${q.venue.name} settlement interval is assumed (${q.venue.intervalH}h); not traded by the keeper` });
   return f;
 }
 
@@ -192,8 +185,8 @@ function finish(o: Omit<Opportunity, "netAprPct" | "netUsd" | "breakevenHours" |
   const netPeriod = grossPeriod - o.costPct;
   const breakevenHours = o.grossHourlyPct > 0 ? o.costPct / o.grossHourlyPct : Infinity;
   const flags = [...o.flags];
-  if (o.grossHourlyPct <= 0) flags.unshift({ level: "block", text: "No positive spread to collect" });
-  else if (breakevenHours > a.holdHours) flags.unshift({ level: "block", text: `Costs take ${breakevenHours.toFixed(0)}h to earn back, longer than the ${a.holdHours}h hold` });
+  if (o.grossHourlyPct <= 0) flags.unshift({ level: "block", text: "Funding does not pay the short side right now" });
+  else if (breakevenHours > a.holdHours) flags.unshift({ level: "block", text: `Costs take ${breakevenHours < 1e4 ? breakevenHours.toFixed(0) : "10,000+"}h to earn back, longer than the ${Math.round(a.holdHours / 24)}-day hold` });
   else if (breakevenHours > a.holdHours / 2) flags.push({ level: "warn", text: `Breakeven after ${breakevenHours.toFixed(0)}h; a rate flip would leave a loss` });
   return {
     ...o, flags,
@@ -205,66 +198,71 @@ function finish(o: Omit<Opportunity, "netAprPct" | "netUsd" | "breakevenHours" |
   };
 }
 
-/** Best perp-vs-perp pair per asset: short where funding is highest, long where it is lowest. */
-export function perpPerp(quotes: Quote[], a: Assumptions = DEFAULT_ASSUMPTIONS): Opportunity[] {
-  const byAsset = new Map<TrackedAsset, Quote[]>();
-  for (const q of quotes) byAsset.set(q.asset, [...(byAsset.get(q.asset) ?? []), q]);
+/** Cash-and-carry: short the Solana perp paying the most funding, hold the same size of spot bought on Solana DEXes. */
+export function spotPerp(quotes: Quote[], spot: Record<string, SpotLeg | undefined>, a: Assumptions = DEFAULT_ASSUMPTIONS): Opportunity[] {
+  const byAsset = group(quotes);
   const out: Opportunity[] = [];
   for (const [asset, qs] of byAsset) {
-    const ok = qs.filter((q) => q.openInterest >= a.minOpenInterest);
-    if (ok.length < 2) continue;
-    const short = ok.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
-    const long = ok.filter((q) => q !== short).reduce((m, q) => (q.hourlyPct < m.hourlyPct ? q : m));
+    const leg = spot[asset];
+    if (!leg) continue;
+    const short = qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
+    const fees = 2 * short.venue.takerPct + 2 * leg.feePct;
+    const impact = 2 * cpmmImpactPct(a.notional, Math.max(leg.reserveUsd, leg.totalReserveUsd));
+    const flags = legFlags(short, a, "short");
+    if (leg.reserveUsd < 250_000) flags.push({ level: "warn", text: `Thin Solana pool for ${asset} ($${Math.round(leg.reserveUsd / 1e3)}K)` });
+    if (!leg.feeKnown) flags.push({ level: "info", text: `Pool fee not published; assumed ${leg.feePct}% per swap` });
+    if (impact > 1) flags.push({ level: "block", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
+    else if (impact > 0.3) flags.push({ level: "warn", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
+    out.push(finish({
+      id: `sp:${asset}:${short.venue.key}`, type: "spot-perp", asset, short, long: null, spot: leg,
+      grossHourlyPct: short.hourlyPct,
+      costPct: fees + impact + short.bidAskPct,
+      costBreakdown: [
+        { label: `${short.venue.name} taker fee, 2 fills`, pct: 2 * short.venue.takerPct },
+        { label: `${leg.dex} pool fee, 2 swaps`, pct: 2 * leg.feePct },
+        { label: "Spot price impact, upper bound", pct: impact },
+        { label: `${short.venue.name} bid-ask`, pct: short.bidAskPct },
+      ],
+      entryGapPct: short.basisPct,
+      flags,
+      verified: short.venue.verified,
+    }, a));
+  }
+  return out;
+}
+
+/** Perp vs perp between two Solana perp DEXes: short where funding is highest, long where it is lowest. */
+export function perpPerp(quotes: Quote[], a: Assumptions = DEFAULT_ASSUMPTIONS): Opportunity[] {
+  const out: Opportunity[] = [];
+  for (const [asset, qs] of group(quotes)) {
+    if (qs.length < 2) continue;
+    const short = qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
+    const long = qs.filter((q) => q !== short).reduce((m, q) => (q.hourlyPct < m.hourlyPct ? q : m));
     const fees = 2 * short.venue.takerPct + 2 * long.venue.takerPct;
     const slip = short.bidAskPct + long.bidAskPct;
     out.push(finish({
-      id: `pp:${asset}:${short.venue.key}:${long.venue.key}`, type: "perp-perp", asset, short, long,
+      id: `pp:${asset}:${short.venue.key}:${long.venue.key}`, type: "perp-perp", asset, short, long, spot: null,
       grossHourlyPct: short.hourlyPct - long.hourlyPct,
       costPct: fees + slip,
       costBreakdown: [{ label: "Taker fees, 4 fills", pct: fees }, { label: "Bid-ask, both legs", pct: slip }],
       entryGapPct: long.price > 0 ? ((short.price - long.price) / long.price) * 100 : 0,
       flags: [...legFlags(short, a, "short"), ...legFlags(long, a, "long")],
+      verified: short.venue.verified && long.venue.verified,
     }, a));
   }
   return out;
 }
 
-/** Cash-and-carry: short the perp paying the most funding, hold the same size of spot on Solana. */
-export function spotPerp(quotes: Quote[], spot: Partial<Record<TrackedAsset, SpotLeg>>, a: Assumptions = DEFAULT_ASSUMPTIONS): Opportunity[] {
-  const out: Opportunity[] = [];
-  for (const asset of ASSETS_TRACKED) {
-    const leg = spot[asset];
-    const qs = quotes.filter((q) => q.asset === asset && q.openInterest >= a.minOpenInterest);
-    if (!leg || !qs.length) continue;
-    const short = qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
-    const fees = 2 * short.venue.takerPct + 2 * leg.feePct;
-    // Jupiter splits across pools, so impact is estimated against all Solana liquidity CoinGecko tracks for the token.
-    const impact = 2 * cpmmImpactPct(a.notional, Math.max(leg.reserveUsd, leg.totalReserveUsd));
-    const slip = short.bidAskPct;
-    const flags = legFlags(short, a, "short");
-    if (leg.reserveUsd < 1_000_000) flags.push({ level: "warn", text: `Thin Solana pool for ${SOLANA_SPOT[asset].label} ($${(leg.reserveUsd / 1e3).toFixed(0)}K)` });
-    if (!leg.feeKnown) flags.push({ level: "info", text: `Pool fee not published; assumed ${leg.feePct}% per swap` });
-    if (impact > 1) flags.push({ level: "block", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
-    else if (impact > 0.3) flags.push({ level: "warn", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
-    out.push(finish({
-      id: `sp:${asset}:${short.venue.key}`, type: "spot-perp", asset, short, long: null, spotLabel: `${SOLANA_SPOT[asset].label} spot on ${leg.dex}`,
-      grossHourlyPct: short.hourlyPct,
-      costPct: fees + impact + slip,
-      costBreakdown: [
-        { label: "Perp taker fees, 2 fills", pct: 2 * short.venue.takerPct },
-        { label: "Solana pool fees, 2 swaps", pct: 2 * leg.feePct },
-        { label: "Spot price impact, upper bound", pct: impact },
-        { label: "Perp bid-ask", pct: slip },
-      ],
-      entryGapPct: short.basisPct,
-      flags,
-    }, a));
-  }
-  return out;
+function group(quotes: Quote[]) {
+  const m = new Map<string, Quote[]>();
+  for (const q of quotes) m.set(q.asset, [...(m.get(q.asset) ?? []), q]);
+  return m;
 }
 
-export const rankOpportunities = (o: Opportunity[]) =>
-  [...o].sort((x, y) => Number(y.tradable) - Number(x.tradable) || y.netAprPct - x.netAprPct);
+/** Best tradable pair per asset first, then the rest by net APR. */
+export function rankOpportunities(o: Opportunity[]) {
+  return [...o].sort((x, y) => Number(y.tradable) - Number(x.tradable) || y.netAprPct - x.netAprPct);
+}
 
 /** Annualised volatility and a liquidation-safe leverage cap from hourly closes. */
 export function hedgeRisk(closes: number[]) {
@@ -276,16 +274,25 @@ export function hedgeRisk(closes: number[]) {
   const dailySd = sdH * Math.sqrt(24);
   // Keep the short leg out of liquidation through a 4-sigma daily move, with 25% maintenance headroom.
   const move = 4 * dailySd;
-  const maxLev = Math.max(1, Math.min(10, 0.75 / move));
+  const maxLev = Math.max(1, Math.min(10, move > 0 ? 0.75 / move : 10));
   return { annualVolPct: sdH * Math.sqrt(HOURS_PER_YEAR) * 100, dailyMovePct: move * 100, maxLeverage: Math.floor(maxLev * 10) / 10 };
 }
 
-/**
- * Devnet keeper PnL model: what a hedged pair of `notionalUsd` would have earned over `hours`,
- * with entry and exit costs spread evenly over the holding period. Never negative-paid on-chain;
- * a negative result means the keeper skips the harvest.
- */
-export function accruedPnl(o: Opportunity, notionalUsd: number, hours: number, a: Assumptions = DEFAULT_ASSUMPTIONS) {
+/** What a hedged pair of `notionalUsd` earns over `hours`, with entry and exit costs spread evenly over the hold. */
+export function accruedPnl(o: Pick<Opportunity, "grossHourlyPct" | "costPct">, notionalUsd: number, hours: number, a: Assumptions = DEFAULT_ASSUMPTIONS) {
   const perHour = o.grossHourlyPct - o.costPct / a.holdHours;
   return (perHour / 100) * notionalUsd * hours;
+}
+
+/** Position calculator: outcome of holding a pair of `notional` for `hours`. */
+export function projectPosition(o: Pick<Opportunity, "grossHourlyPct" | "costPct">, notional: number, hours: number) {
+  const funding = (o.grossHourlyPct / 100) * notional * hours;
+  const costs = (o.costPct / 100) * notional;
+  const net = funding - costs;
+  return {
+    funding, costs, net,
+    netAprPct: hours > 0 ? (net / notional) * (HOURS_PER_YEAR / hours) * 100 : 0,
+    perDay: (o.grossHourlyPct / 100) * notional * 24,
+    breakevenHours: o.grossHourlyPct > 0 ? o.costPct / o.grossHourlyPct : Infinity,
+  };
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { btnPrimary } from "@/components/ui/kit";
+import { btnPrimary } from "@/lib/ui";
 
 export default function NotFound() {
   return (

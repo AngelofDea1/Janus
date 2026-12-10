@@ -9,11 +9,13 @@ import { ArrowUpRight, Loader2 } from "lucide-react";
 import ConnectWallet from "@/components/ConnectWallet";
 import { ASSETS, HAS_FAUCET, type AssetSymbol } from "@/lib/config";
 import { instructions, toBase } from "@/lib/vault";
-import { useNow, useProtocol, useSend, useUserVault } from "@/lib/hooks";
+import { useNow, useProtocol, useSend, useUserVault, useLogos } from "@/lib/hooks";
 import { amount as fmt, duration, pct, usd } from "@/lib/format";
+import TokenLogo from "@/components/TokenLogo";
 import { Card, Notice, Row, Toggle } from "@/components/ui/kit";
 
 const SYMBOLS = ["USDC", "USDT"] as const;
+const COIN_IDS = { USDC: "usd-coin", USDT: "tether" } as const;
 
 export default function TradePage() {
   const { connection } = useConnection();
@@ -22,6 +24,7 @@ export default function TradePage() {
   const [mode, setMode] = useState<"deposit" | "withdraw">("deposit");
   const [input, setInput] = useState("");
   const protocol = useProtocol();
+  const logos = useLogos(["usd-coin", "tether"]);
   const user = useUserVault(symbol);
   const { send, busy } = useSend();
   const now = useNow(1000);
@@ -66,7 +69,7 @@ export default function TradePage() {
       <h1 className="font-heading font-extrabold text-4xl sm:text-5xl tracking-tight">Trade</h1>
       <p className="mt-3 text-muted text-center text-balance">Deposit stablecoins. The keeper earns the funding spread for you.</p>
 
-      <div className="mt-8"><Toggle label="Vault asset" value={symbol} options={SYMBOLS} onChange={(s) => { setSymbol(s); setInput(""); }} /></div>
+      <div className="mt-8"><Toggle label="Vault asset" value={symbol} options={SYMBOLS} onChange={(s) => { setSymbol(s); setInput(""); }} icons={stableIcons(logos)} /></div>
 
       <Tabs.Root value={mode} onValueChange={(v) => { setMode(v as typeof mode); setInput(""); }}
         className="mt-5 w-full max-w-md rounded-3xl border border-borderLine bg-panel p-4 sm:p-5">
@@ -136,4 +139,8 @@ export default function TradePage() {
       </div>
     </div>
   );
+}
+
+function stableIcons(logos: Record<string, { image: string }>) {
+  return Object.fromEntries(SYMBOLS.map((s) => [s, <TokenLogo key={s} src={logos[COIN_IDS[s]]?.image} label={s} size={20} />])) as Record<(typeof SYMBOLS)[number], React.ReactNode>;
 }
