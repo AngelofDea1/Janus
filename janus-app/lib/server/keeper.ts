@@ -20,6 +20,8 @@ import { accruedPnl, type Opportunity } from "../funding";
 import { claimPda, configPda, fetchConfig, fetchVault, getProgram, insurancePda, vaultPda, vaultTokensPda, faucetReadyAt } from "../vault";
 import { serverConnection } from "./chain";
 import { getMarket } from "./market";
+import { getEvents } from "./chain";
+import { accrualStart, type DepositEvent } from "../accrual";
 
 export const KEEPER_RULES = {
   /** Share of vault assets the keeper deploys; the rest stays idle for withdrawals. */
@@ -82,11 +84,17 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
   // instructions are built here and signed with the keypair below, so the provider wallet never signs
   const program = getProgram(conn);
 
+  // deposits into an empty vault reset the accrual clock, so a fresh deposit is never paid for hours it was not there
+  let deposits: DepositEvent[] = [];
+  try { deposits = (await getEvents(60)).filter((e): e is Extract<typeof e, { kind: "Deposited" }> => e.kind === "Deposited"); }
+  catch { res.notes.push("Could not read recent deposits; accruing from the last harvest"); }
+
   for (const a of ASSET_LIST) {
     try {
       const v = await fetchVault(conn, a.symbol);
       if (!v || v.tvl <= 0) { res.actions.push({ asset: a.symbol, status: "skipped", reason: "Vault is empty" }); continue; }
-      const since = v.lastHarvest > 0 ? (Date.now() - v.lastHarvest) / 3600e3 : 1;
+      const start = accrualStart(v.lastHarvest, v.address, deposits);
+      const since = start > 0 ? (Date.now() - start) / 3600e3 : 1;
       if (since < KEEPER_RULES.minHoursBetween) { res.actions.push({ asset: a.symbol, status: "skipped", reason: "Harvested recently" }); continue; }
       const hours = Math.min(since, KEEPER_RULES.maxHoursPerHarvest);
       const pnl = accruedPnl(pick, v.tvl * KEEPER_RULES.deployRatio, hours, market.assumptions);
