@@ -93,7 +93,8 @@ export interface Quote {
   lastTradedAt: number;
 }
 
-const QUOTES_OK = /(USDT|USDC|USD|PERP|-P)$/i;
+/** Linear stablecoin-margined perps. Symbols vary by venue: BTCUSDT, BTC-USDT-SWAP, BTC_USDT, BTC-PERP, BTC. */
+const STABLE_QUOTE = /(USDT|USDC|USD|PERP)/i;
 
 export function venueFor(t: Pick<CgDerivativeTicker, "market" | "exchange_id">): Venue | null {
   const hay = `${t.market} ${t.exchange_id ?? ""}`;
@@ -109,14 +110,20 @@ export function toQuotes(tickers: CgDerivativeTicker[], nowSec = Date.now() / 10
     const asset = (t.index_id || "").toUpperCase().replace(/^1000+/, "") as TrackedAsset;
     if (!ASSETS_TRACKED.includes(asset)) continue;
     if (t.funding_rate === null || t.funding_rate === undefined || !Number.isFinite(Number(t.funding_rate))) continue;
-    if (!QUOTES_OK.test(t.symbol.replace(/[_/]/g, ""))) continue;
+    const sym = t.symbol.toUpperCase().replace(/[-_/ ]/g, "");
+    const base = asset;
+    const rest = sym.replace(/^1000+/, "").replace(base, "");
+    // keep bare symbols ("SOL") and stablecoin quotes; skip coin-quoted pairs like ETHBTC
+    if (rest && !STABLE_QUOTE.test(rest)) continue;
     if (nowSec - t.last_traded_at > 3600) continue; // stale
     const venue = venueFor(t);
     if (!venue) continue;
     const ratePct = Number(t.funding_rate);
     const hourlyPct = ratePct / venue.intervalH;
+    // 1000BONKUSDT style contracts quote 1,000 tokens; bring the price back to one token
+    const scale = /^1000+/.test(sym) ? Number(sym.match(/^1000+/)![0]) : 1;
     const q: Quote = {
-      asset, venue, symbol: t.symbol, price: Number(t.price), ratePct, hourlyPct, aprPct: hourlyPct * HOURS_PER_YEAR,
+      asset, venue, symbol: t.symbol, price: Number(t.price) / scale, ratePct, hourlyPct, aprPct: hourlyPct * HOURS_PER_YEAR,
       openInterest: Number(t.open_interest ?? 0), volume24h: Number(t.volume_24h ?? 0),
       bidAskPct: Math.max(0, Number(t.spread ?? 0)), basisPct: Number(t.basis ?? 0), lastTradedAt: t.last_traded_at * 1000,
     };
@@ -137,7 +144,7 @@ export interface Assumptions {
   /** Max share of a leg's open interest we would take. */
   maxOiShare: number;
 }
-export const DEFAULT_ASSUMPTIONS: Assumptions = { notional: 25_000, holdHours: 168, minOpenInterest: 2_000_000, maxOiShare: 0.01 };
+export const DEFAULT_ASSUMPTIONS: Assumptions = { notional: 25_000, holdHours: 336, minOpenInterest: 2_000_000, maxOiShare: 0.01 };
 
 export type Severity = "info" | "warn" | "block";
 export interface Flag { level: Severity; text: string }

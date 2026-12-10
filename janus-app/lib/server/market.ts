@@ -15,7 +15,9 @@ export interface MarketSnapshot {
 }
 
 export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSnapshot> {
-  const assumptions = { ...DEFAULT_ASSUMPTIONS, ...a };
+  // drop undefined keys so they never override the defaults
+  const clean = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined && Number.isFinite(v))) as Partial<Assumptions>;
+  const assumptions = { ...DEFAULT_ASSUMPTIONS, ...clean };
   const [tickers, spot] = await Promise.all([getDerivatives(), getSpotLegs().catch(() => ({}))]);
   const quotes = toQuotes(tickers);
   const opportunities = rankOpportunities([...perpPerp(quotes, assumptions), ...spotPerp(quotes, spot, assumptions)]);

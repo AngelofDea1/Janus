@@ -67,7 +67,7 @@ test("accrued PnL spreads costs across the hold", () => {
   const q = toQuotes([t("Binance (Futures)", "SOL", 0.03), t("Hyperliquid (Futures)", "SOL", 0)], now);
   const [o] = perpPerp(q);
   const pnl = accruedPnl(o, 10_000, 24);
-  const expect = ((o.grossHourlyPct - o.costPct / 168) / 100) * 10_000 * 24;
+  const expect = ((o.grossHourlyPct - o.costPct / DEFAULT_ASSUMPTIONS.holdHours) / 100) * 10_000 * 24;
   assert.ok(Math.abs(pnl - expect) < 1e-9);
 });
 
@@ -76,4 +76,16 @@ test("hedge risk: flat prices give zero vol, volatile prices cap leverage", () =
   const wild = Array.from({ length: 200 }, (_, i) => 100 * (1 + 0.03 * Math.sin(i)));
   const r = hedgeRisk(wild)!;
   assert.ok(r.maxLeverage >= 1 && r.maxLeverage < 10);
+});
+
+test("venue symbol formats are all read, coin-quoted pairs are not", () => {
+  const q = toQuotes([
+    t("OKX (Futures)", "BTC", 0.01, { symbol: "BTC-USDT-SWAP" }),
+    t("Hyperliquid (Futures)", "SOL", 0.001, { symbol: "SOL" }),
+    t("Bitget Futures", "ETH", 0.01, { symbol: "ETHUSDT_UMCBL" }),
+    t("Binance (Futures)", "BONK", 0.01, { symbol: "1000BONKUSDT", price: "0.02" }),
+    t("Bybit (Futures)", "ETH", 0.01, { symbol: "ETHBTC" }),
+  ], now);
+  assert.deepEqual(q.map((x) => `${x.venue.key}:${x.asset}`).sort(), ["binance:BONK", "bitget:ETH", "hyperliquid:SOL", "okx:BTC"]);
+  assert.ok(Math.abs(q.find((x) => x.asset === "BONK")!.price - 0.00002) < 1e-12, "1000x contracts are scaled back to one token");
 });

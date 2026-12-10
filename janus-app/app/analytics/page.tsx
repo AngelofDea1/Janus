@@ -18,7 +18,7 @@ const SIZES = [5_000, 25_000, 100_000, 500_000];
 export default function AnalyticsPage() {
   const [tab, setTab] = useState("opportunities");
   const [size, setSize] = useState(25_000);
-  const [hold, setHold] = useState(168);
+  const [hold, setHold] = useState(336);
   const market = useMarket(size, hold);
 
   return (

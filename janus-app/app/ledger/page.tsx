@@ -5,7 +5,7 @@ import { ArrowUpRight } from "lucide-react";
 import { Card, Empty, ErrorState, PageHeader, PageShell, Segmented, Skeleton, TabPanel } from "@/components/ui/kit";
 import { useLedger, useProtocol } from "@/lib/hooks";
 import { explorerTx, shortAddr } from "@/lib/config";
-import { amount, pct, timeAgo } from "@/lib/format";
+import { amount, isLegacyRoute, pct, timeAgo } from "@/lib/format";
 import type { VaultEvent } from "@/lib/vault";
 
 const TABS = [
@@ -36,7 +36,7 @@ export default function LedgerPage() {
           )}
         </TabPanel>
       </Segmented>
-      <p className="mt-6 text-center text-xs text-muted">On devnet the keeper settles PnL that a hedged pair would have earned at live CoinGecko rates. Each harvest names the pair it priced.</p>
+      <p className="mt-6 text-center text-xs text-muted">On devnet the keeper settles PnL that a hedged pair would have earned at live CoinGecko rates. Each harvest names the pair it priced. Harvests marked Keeper v1 came from the earlier keeper and are kept for the record.</p>
     </PageShell>
   );
 }
@@ -46,7 +46,7 @@ function Line({ e, sym }: { e: VaultEvent; sym: string }) {
   switch (e.kind) {
     case "YieldHarvested":
       title = e.route || "Harvest";
-      sub = `${pct(e.spreadBps / 100, 1)} gross APR · ${amount(e.fee, 6)} to insurance`;
+      sub = isLegacyRoute(e.route) ? `Keeper v1, before CoinGecko pricing · ${amount(e.fee, 6)} to insurance` : `${pct(e.spreadBps / 100, 1)} gross APR · ${amount(e.fee, 6)} to insurance`;
       value = `+${amount(e.amount - e.fee, 6)} ${sym}`;
       break;
     case "Deposited": title = "Deposit"; sub = shortAddr(e.user); value = `${amount(e.assets)} ${sym}`; break;

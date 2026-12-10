@@ -24,3 +24,6 @@ export const duration = (ms: number) => {
   const s = Math.ceil(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? (s % 60 ? `${m}m ${s % 60}s` : `${m}m`) : `${s}s`;
 };
+
+/** Harvests settled before the CoinGecko keeper (v1 routes) are kept on the ledger but labelled. */
+export const isLegacyRoute = (route: string) => !/ short .+ \/ long /.test(route);

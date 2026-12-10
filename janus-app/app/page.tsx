@@ -10,7 +10,7 @@ import CoinGeckoCredit from "@/components/CoinGeckoCredit";
 import { Reveal } from "@/components/landing/Reveal";
 import { Stat } from "@/components/landing/Stat";
 import { useLedger, useMarket, useProtocol } from "@/lib/hooks";
-import { amount, pct, signedPct, timeAgo } from "@/lib/format";
+import { amount, isLegacyRoute, pct, signedPct, timeAgo } from "@/lib/format";
 import { explorerTx } from "@/lib/config";
 
 const STEPS = [
@@ -34,7 +34,8 @@ export default function Home() {
   const fade = (delay: number) => ({ initial: { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: reduce ? { duration: 0 } : { duration: 0.65, delay } });
 
   const usdc = protocol.data?.vaults.find((v) => v.symbol === "USDC");
-  const top = (market.data?.opportunities ?? []).filter((o) => o.tradable).slice(0, 4);
+  const recent = (harvests.data?.events ?? []).filter((e) => e.kind === "YieldHarvested" && !isLegacyRoute(e.route)).slice(0, 4);
+  const top = (market.data?.opportunities ?? []).slice(0, 4);
   const tape = (market.data?.quotes ?? []).filter((q) => q.openInterest > 5e7).sort((a, b) => b.openInterest - a.openInterest).slice(0, 16);
 
   return (
@@ -93,23 +94,23 @@ export default function Home() {
 
       <section className="max-w-2xl mx-auto px-5 pb-24 md:pb-32 text-center">
         <Reveal>
-          <h2 className="font-heading font-extrabold text-3xl md:text-4xl tracking-tight">Best spreads right now</h2>
-          <p className="mt-3 text-sm text-muted">Net of fees, spread and slippage over a 7-day hold.</p>
+          <h2 className="font-heading font-extrabold text-3xl md:text-4xl tracking-tight">Spreads right now</h2>
+          <p className="mt-3 text-sm text-muted">Net of fees, spread and slippage over a 14-day hold. Janus only trades the ones that pass every check.</p>
         </Reveal>
         <Reveal delay={0.08} className="mt-8">
           <div className="rounded-3xl border border-borderLine bg-panel overflow-hidden text-left">
             {!market.data ? (
               market.error ? <p className="p-6 text-sm text-muted text-center">Market data is unavailable right now.</p>
                 : <div className="p-5 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl bg-white/5 animate-pulse" />)}</div>
-            ) : top.length === 0 ? <p className="p-6 text-sm text-muted text-center">No pair clears the risk checks at the moment. Janus waits.</p> : top.map((o) => (
+            ) : top.length === 0 ? <p className="p-6 text-sm text-muted text-center">No pairs right now.</p> : top.map((o) => (
               <div key={o.id} className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine">
                 <div className="min-w-0">
                   <div className="font-semibold">{o.asset}</div>
                   <div className="text-xs text-muted mt-0.5 truncate">Short {o.short.venue.name} · Long {o.long ? o.long.venue.name : "spot on Solana"}</div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-sm font-semibold num">{pct(o.netAprPct, 1)}</div>
-                  <div className="text-xs text-muted mt-0.5">net APR</div>
+                  <div className={`text-sm font-semibold num ${o.tradable ? "" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</div>
+                  <div className="text-xs text-muted mt-0.5">{o.tradable ? "net APR" : "fails checks"}</div>
                 </div>
               </div>
             ))}
@@ -126,8 +127,8 @@ export default function Home() {
         <Reveal delay={0.08} className="mt-8">
           <div className="rounded-3xl border border-borderLine bg-panel overflow-hidden text-left">
             {!harvests.data ? <div className="p-5 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl bg-white/5 animate-pulse" />)}</div>
-              : harvests.data.events.length === 0 ? <p className="p-6 text-sm text-muted text-center">No harvests yet.</p>
-              : harvests.data.events.slice(0, 4).map((e) => e.kind === "YieldHarvested" && (
+              : recent.length === 0 ? <p className="p-6 text-sm text-muted text-center">The keeper harvests when a pair clears every check. None yet today.</p>
+              : recent.map((e) => e.kind === "YieldHarvested" && (
                 <a key={e.sig} href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine hover:bg-white/[0.02]">
                   <div className="min-w-0"><div className="font-semibold truncate">{e.route}</div><div className="text-xs text-muted mt-0.5 num">{pct(e.spreadBps / 100, 1)} gross APR</div></div>
                   <div className="text-right shrink-0"><div className="text-sm font-semibold num">+{amount(e.amount - e.fee, 4)}</div><div className="text-xs text-muted mt-0.5 num">{timeAgo(e.ts)}</div></div>

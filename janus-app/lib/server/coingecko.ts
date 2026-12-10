@@ -43,42 +43,42 @@ const STABLES = new Set([
 /** Pools with no published fee: assume a conservative 0.25%. */
 export const DEFAULT_POOL_FEE_PCT = 0.25;
 
+type PoolRow = { id: string; attributes: PoolAttrs; relationships?: { dex?: { data?: { id: string } }; base_token?: { data?: { id: string } }; quote_token?: { data?: { id: string } } } };
+
 /**
- * The deepest Solana pool for each tracked asset (the spot leg), from CoinGecko onchain data.
- * One request: tokens/multi with top_pools included.
+ * The spot leg for each tracked asset, from CoinGecko on-chain data: the deepest Solana pool where the asset trades
+ * against USDC or USDT. Liquidity for impact is the sum of the three deepest such pools, since Jupiter splits orders.
  */
 export async function getSpotLegs(): Promise<Partial<Record<TrackedAsset, SpotLeg>>> {
-  const byMint = new Map(ASSETS_TRACKED.map((a) => [SOLANA_SPOT[a].mint, a]));
-  const addrs = ASSETS_TRACKED.map((a) => SOLANA_SPOT[a].mint).join(",");
-  type Tok = { id: string; attributes: { address: string; total_reserve_in_usd?: string }; relationships?: { top_pools?: { data: { id: string }[] } } };
-  const j = await cg<JsonApi<Tok[]>>(`/onchain/networks/solana/tokens/multi/${addrs}?include=top_pools`, 300);
-  const pools = new Map((j.included ?? []).filter((x) => x.type === "pool").map((p) => [p.id, p]));
   const out: Partial<Record<TrackedAsset, SpotLeg>> = {};
-  for (const t of j.data) {
-    const asset = byMint.get(t.attributes.address);
-    if (!asset) continue;
-    const self = `solana_${t.attributes.address}`;
-    const cands = (t.relationships?.top_pools?.data ?? []).map((r) => pools.get(r.id)).filter(Boolean) as NonNullable<JsonApi<unknown>["included"]>;
-    // The spot leg buys the asset with a stablecoin, so prefer pools where it is the base and the quote is USDC/USDT.
-    const score = (p: (typeof cands)[number]) => {
-      const base = p.relationships?.base_token?.data?.id === self ? 2 : 0;
-      const stable = STABLES.has(p.relationships?.quote_token?.data?.id ?? "") ? 1 : 0;
-      return base + stable;
-    };
-    const ranked = cands.sort((x, y) => score(y) - score(x) || Number(y.attributes.reserve_in_usd) - Number(x.attributes.reserve_in_usd));
-    const p = ranked[0];
-    if (!p) continue;
-    out[asset] = {
-      asset, poolName: p.attributes.name, dex: prettyDex(p.relationships?.dex?.data?.id ?? "dex"), poolAddress: p.attributes.address,
-      reserveUsd: Number(p.attributes.reserve_in_usd), totalReserveUsd: Number(t.attributes.total_reserve_in_usd ?? 0), feePct: DEFAULT_POOL_FEE_PCT,
-      volume24h: Number(p.attributes.volume_usd?.h24 ?? 0),
-    };
-  }
-  // pool fees are only on the pool endpoint: one more request for all chosen pools
-  const chosen = Object.values(out).map((l) => l!.poolAddress);
-  if (chosen.length) {
+  await Promise.all(ASSETS_TRACKED.map(async (asset) => {
+    const mint = SOLANA_SPOT[asset].mint;
+    const self = `solana_${mint}`;
     try {
-      const pj = await cg<JsonApi<{ attributes: PoolAttrs }[]>>(`/onchain/networks/solana/pools/multi/${chosen.join(",")}`, 3600);
+      const j = await cg<{ data: PoolRow[] }>(`/onchain/networks/solana/tokens/${mint}/pools?page=1&include=base_token,quote_token,dex`, 300);
+      const stablePair = (p: PoolRow) => {
+        const b = p.relationships?.base_token?.data?.id, q = p.relationships?.quote_token?.data?.id;
+        return (b === self && STABLES.has(q ?? "")) || (q === self && STABLES.has(b ?? ""));
+      };
+      const pools = j.data.filter(stablePair).sort((x, y) => Number(y.attributes.reserve_in_usd) - Number(x.attributes.reserve_in_usd));
+      const p = pools[0];
+      if (!p) return;
+      const fee = p.attributes.pool_fee_percentage;
+      const feeKnown = fee !== null && fee !== undefined && fee !== "" && Number.isFinite(Number(fee));
+      out[asset] = {
+        asset, poolName: p.attributes.name, dex: prettyDex(p.relationships?.dex?.data?.id ?? "dex"), poolAddress: p.attributes.address,
+        reserveUsd: Number(p.attributes.reserve_in_usd),
+        totalReserveUsd: pools.slice(0, 3).reduce((s, x) => s + Number(x.attributes.reserve_in_usd || 0), 0),
+        feePct: feeKnown ? Number(fee) : DEFAULT_POOL_FEE_PCT, feeKnown,
+        volume24h: Number(p.attributes.volume_usd?.h24 ?? 0),
+      };
+    } catch { /* leave this asset without a spot leg */ }
+  }));
+  // fill in fees the token-pools endpoint left out
+  const missing = Object.values(out).filter((l) => !l!.feeKnown).map((l) => l!.poolAddress);
+  if (missing.length) {
+    try {
+      const pj = await cg<{ data: { attributes: PoolAttrs }[] }>(`/onchain/networks/solana/pools/multi/${missing.join(",")}`, 3600);
       const fees = new Map(pj.data.map((d) => [d.attributes.address, d.attributes.pool_fee_percentage]));
       for (const l of Object.values(out)) {
         const f = fees.get(l!.poolAddress);
