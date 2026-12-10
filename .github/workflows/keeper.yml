@@ -1,5 +1,5 @@
 # Runs one keeper cycle every 30 minutes against the deployed app.
-# Repository secrets: JANUS_URL (e.g. https://janushq.xyz) and CRON_SECRET (same value as on Vercel).
+# Repository secrets: JANUS_URL (https://www.janushq.xyz, with www: the bare domain redirects and a redirect drops the POST) and CRON_SECRET (same value as on Vercel).
 # Without them the job exits cleanly instead of failing.
 name: keeper
 on:
