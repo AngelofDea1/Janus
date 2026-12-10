@@ -219,28 +219,29 @@ export function spotPerp(quotes: Quote[], spot: Record<string, SpotLeg | undefin
   for (const [asset, qs] of byAsset) {
     const leg = spot[asset];
     if (!leg) continue;
-    const short = qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
-    const fees = 2 * short.venue.takerPct + 2 * leg.feePct;
-    const impact = 2 * cpmmImpactPct(a.notional, Math.max(leg.reserveUsd, leg.totalReserveUsd));
-    const flags = legFlags(short, a, "short");
-    if (leg.reserveUsd < 250_000) flags.push({ level: "warn", text: `Thin Solana pool for ${asset} ($${Math.round(leg.reserveUsd / 1e3)}K)` });
-    if (!leg.feeKnown) flags.push({ level: "info", text: `Pool fee not published; assumed ${leg.feePct}% per swap` });
-    if (impact > 1) flags.push({ level: "block", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
-    else if (impact > 0.3) flags.push({ level: "warn", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
-    out.push(finish({
-      id: `sp:${asset}:${short.venue.key}`, type: "spot-perp", asset, short, long: null, spot: leg,
-      grossHourlyPct: short.hourlyPct,
-      costPct: fees + impact + short.bidAskPct,
-      costBreakdown: [
-        { label: `${short.venue.name} taker fee, 2 fills`, pct: 2 * short.venue.takerPct },
-        { label: `${leg.dex} pool fee, 2 swaps`, pct: 2 * leg.feePct },
-        { label: "Spot price impact, upper bound", pct: impact },
-        { label: `${short.venue.name} bid-ask`, pct: short.bidAskPct },
-      ],
-      entryGapPct: short.basisPct,
-      flags,
-      verified: short.venue.verified,
-    }, a));
+    for (const short of shortCandidates(qs)) {
+      const fees = 2 * short.venue.takerPct + 2 * leg.feePct;
+      const impact = 2 * cpmmImpactPct(a.notional, Math.max(leg.reserveUsd, leg.totalReserveUsd));
+      const flags = legFlags(short, a, "short");
+      if (leg.reserveUsd < 250_000) flags.push({ level: "warn", text: `Thin Solana pool for ${asset} ($${Math.round(leg.reserveUsd / 1e3)}K)` });
+      if (!leg.feeKnown) flags.push({ level: "info", text: `Pool fee not published; assumed ${leg.feePct}% per swap` });
+      if (impact > 1) flags.push({ level: "block", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
+      else if (impact > 0.3) flags.push({ level: "warn", text: `Spot price impact about ${impact.toFixed(2)}% round trip` });
+      out.push(finish({
+        id: `sp:${asset}:${short.venue.key}`, type: "spot-perp", asset, short, long: null, spot: leg,
+        grossHourlyPct: short.hourlyPct,
+        costPct: fees + impact + short.bidAskPct,
+        costBreakdown: [
+          { label: `${short.venue.name} taker fee, 2 fills`, pct: 2 * short.venue.takerPct },
+          { label: `${leg.dex} pool fee, 2 swaps`, pct: 2 * leg.feePct },
+          { label: "Spot price impact, upper bound", pct: impact },
+          { label: `${short.venue.name} bid-ask`, pct: short.bidAskPct },
+        ],
+        entryGapPct: short.basisPct,
+        flags,
+        verified: short.venue.verified,
+      }, a));
+    }
   }
   return out;
 }
@@ -249,21 +250,50 @@ export function spotPerp(quotes: Quote[], spot: Record<string, SpotLeg | undefin
 export function perpPerp(quotes: Quote[], a: Assumptions = DEFAULT_ASSUMPTIONS): Opportunity[] {
   const out: Opportunity[] = [];
   for (const [asset, qs] of group(quotes)) {
-    if (qs.length < 2) continue;
-    const short = qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
-    const long = qs.filter((q) => q !== short).reduce((m, q) => (q.hourlyPct < m.hourlyPct ? q : m));
-    const fees = 2 * short.venue.takerPct + 2 * long.venue.takerPct;
-    const slip = short.bidAskPct + long.bidAskPct;
-    out.push(finish({
-      id: `pp:${asset}:${short.venue.key}:${long.venue.key}`, type: "perp-perp", asset, short, long, spot: null,
-      grossHourlyPct: short.hourlyPct - long.hourlyPct,
-      costPct: fees + slip,
-      costBreakdown: [{ label: "Taker fees, 4 fills", pct: fees }, { label: "Bid-ask, both legs", pct: slip }],
-      entryGapPct: long.price > 0 ? ((short.price - long.price) / long.price) * 100 : 0,
-      flags: [...legFlags(short, a, "short"), ...legFlags(long, a, "long")],
-      verified: short.venue.verified && long.venue.verified,
-    }, a));
+    for (const [short, long] of perpCandidates(qs)) {
+      const fees = 2 * short.venue.takerPct + 2 * long.venue.takerPct;
+      const slip = short.bidAskPct + long.bidAskPct;
+      out.push(finish({
+        id: `pp:${asset}:${short.venue.key}:${long.venue.key}`, type: "perp-perp", asset, short, long, spot: null,
+        grossHourlyPct: short.hourlyPct - long.hourlyPct,
+        costPct: fees + slip,
+        costBreakdown: [{ label: "Taker fees, 4 fills", pct: fees }, { label: "Bid-ask, both legs", pct: slip }],
+        entryGapPct: long.price > 0 ? ((short.price - long.price) / long.price) * 100 : 0,
+        flags: [...legFlags(short, a, "short"), ...legFlags(long, a, "long")],
+        verified: short.venue.verified && long.venue.verified,
+      }, a));
+    }
   }
+  return out;
+}
+
+const highest = (qs: Quote[]) => qs.reduce((m, q) => (q.hourlyPct > m.hourlyPct ? q : m));
+const lowest = (qs: Quote[]) => qs.reduce((m, q) => (q.hourlyPct < m.hourlyPct ? q : m));
+
+/**
+ * Short legs to price for one token: the best rate on any venue, and the best rate on a verified venue
+ * when those differ. Without the second, a watch-only venue paying slightly more would hide the route
+ * the keeper is allowed to trade.
+ */
+function shortCandidates(qs: Quote[]): Quote[] {
+  const best = highest(qs);
+  const verified = qs.filter((q) => q.venue.verified);
+  const bestVerified = verified.length ? highest(verified) : null;
+  return bestVerified && bestVerified !== best ? [best, bestVerified] : [best];
+}
+
+/** Perp-perp legs for one token: the widest spread on any venues, plus the widest between verified venues when different. */
+function perpCandidates(qs: Quote[]): [Quote, Quote][] {
+  const widest = (list: Quote[]): [Quote, Quote] | null => {
+    if (list.length < 2) return null;
+    const short = highest(list);
+    return [short, lowest(list.filter((q) => q !== short))];
+  };
+  const any = widest(qs);
+  const ver = widest(qs.filter((q) => q.venue.verified));
+  const out: [Quote, Quote][] = [];
+  if (any) out.push(any);
+  if (ver && !(any && ver[0] === any[0] && ver[1] === any[1])) out.push(ver);
   return out;
 }
 
