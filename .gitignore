@@ -1,21 +1,21 @@
+# dependencies and builds
 node_modules/
-.env
-.env.local
-.env.production.local
 .next/
+out/
 build/
-artifacts/
-cache/
-typechain-types/
-coverage/
-coverage.json
+*.tsbuildinfo
+
+# secrets: never commit keys or env files
+.env
+.env.*
+!.env.example
+*keypair*.json
+.vercel
+
+# local only
+_archive/
+*.tgz
 *.log
 .DS_Store
-
 video_demo_script.md
 hackathon_submission.md
-
-# old builds kept locally, not in the repo
-_archive/
-.vercel
-*.tgz

@@ -1,11 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { LAMPORTS_PER_SOL, PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { toast } from "sonner";
 import { ASSETS, explorerTx, type AssetSymbol } from "./config";
-import { buildTx, explainError, faucetReadyAt, fetchUserRequests, shareMintPda, tokenBalance, vaultPda, type RequestState, type VaultEvent } from "./vault";
+import { buildTx, explainError, faucetReadyAt, fetchUserRequests, parseEvents, shareMintPda, tokenBalance, vaultPda, type RequestState, type VaultEvent } from "./vault";
 import type { ProtocolState } from "./server/chain";
 import type { serialiseMarket } from "./server/market";
 
@@ -16,30 +16,29 @@ export function useJson<T>(url: string | null, ms = 30_000) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const urlRef = useRef(url);
-  urlRef.current = url;
-  const load = useCallback(async () => {
-    const u = urlRef.current;
-    if (!u) { setLoading(false); return; }
-    try {
-      const r = await fetch(u, { cache: "no-store" });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
-      if (urlRef.current === u) { setData(j); setError(null); }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load data");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (!url) { setLoading(false); return; }
+    let live = true;
+    const load = async () => {
+      try {
+        const r = await fetch(url, { cache: "no-store" });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+        if (live) { setData(j); setError(null); }
+      } catch (e) {
+        if (live) setError(e instanceof Error ? e.message : "Could not load data");
+      } finally {
+        if (live) setLoading(false);
+      }
+    };
     setLoading(true);
     load();
-    if (!ms) return;
-    const i = setInterval(load, ms);
-    return () => clearInterval(i);
-  }, [url, ms, load]);
-  return { data, error, loading, reload: load };
+    const i = ms ? setInterval(load, ms) : undefined;
+    return () => { live = false; if (i) clearInterval(i); };
+  }, [url, ms, tick]);
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  return { data, error, loading, reload };
 }
 
 export const useProtocol = () => useJson<ProtocolState>("/api/vault", 20_000);
@@ -135,3 +134,36 @@ export function useSymbolLogos(symbols: string[]) {
 
 /** The traded asset named at the start of a harvest route, e.g. "SOL short Pacifica / long Orca spot" -> "SOL". */
 export const routeAsset = (route: string) => (route.match(/^([A-Za-z0-9]+)/)?.[1] ?? "").toUpperCase();
+
+/**
+ * This wallet's own vault history, read from the signatures of its share token account,
+ * so the cost basis is right however old the deposit is.
+ */
+export function useUserHistory(symbol: AssetSymbol) {
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
+  const [events, setEvents] = useState<VaultEvent[] | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!publicKey) { setEvents(null); return; }
+    let live = true;
+    (async () => {
+      try {
+        const ata = shareAta(publicKey, symbol);
+        const sigs = (await connection.getSignaturesForAddress(ata, { limit: 100 })).filter((s) => !s.err);
+        const out: VaultEvent[] = [];
+        for (let i = 0; i < sigs.length; i += 10) {
+          const chunk = sigs.slice(i, i + 10);
+          const txs = await Promise.all(chunk.map((s) => connection.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => null)));
+          txs.forEach((tx, k) => { if (tx?.meta?.logMessages) out.push(...parseEvents(tx.meta.logMessages, chunk[k].signature, tx.blockTime ?? null)); });
+        }
+        // claims touch the asset account, not the share account; requests carry the amount owed
+        if (live) setEvents(out.filter((e) => "user" in e && e.user === publicKey.toBase58()).sort((a, b) => b.ts - a.ts));
+      } catch {
+        if (live) setEvents([]);
+      }
+    })();
+    return () => { live = false; };
+  }, [connection, publicKey, symbol, tick]);
+  return { events, reload: () => setTick((n) => n + 1) };
+}

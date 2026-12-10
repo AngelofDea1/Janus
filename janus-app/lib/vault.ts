@@ -187,7 +187,7 @@ export function parseEvents(logs: string[], sig: string, blockTime: number | nul
   const out: VaultEvent[] = [];
   try {
     for (const ev of parser.parseLogs(logs)) {
-      const d = ev.data as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const d = ev.data as Record<string, any>;
       const ts = d.timestamp ? Number(d.timestamp.toString()) * 1000 : (blockTime ?? 0) * 1000;
       switch (ev.name) {
         case "Deposited": out.push({ kind: "Deposited", sig, ts, vault: d.vault.toBase58(), user: d.user.toBase58(), assets: n6(d.assets), shares: n6(d.shares), totalAssets: n6(d.totalAssets ?? d.total_assets) }); break;

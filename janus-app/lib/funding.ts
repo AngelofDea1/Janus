@@ -50,16 +50,19 @@ export interface Venue {
 /** Solana perpetual DEXes. Anything else in the CoinGecko feed is ignored. */
 export const VENUES: Venue[] = [
   { key: "pacifica", name: "Pacifica", intervalH: 1, takerPct: 0.04, match: /pacifica/i, verified: true, note: "Order book with on-chain settlement on Solana. Funding settles hourly." },
-  { key: "phoenix", name: "Phoenix", intervalH: 8, takerPct: 0.035, match: /^phoenix/i, verified: false, note: "Non-custodial order book on Solana. Settlement interval not yet confirmed from its docs." },
-  { key: "gmtrade", name: "GMTrade", intervalH: 1, takerPct: 0.06, match: /gmx.*solana|gmtrade/i, verified: false, note: "GMX-style pools on Solana. Funding and borrow fees work differently from order books." },
-  { key: "bullet", name: "Bullet", intervalH: 1, takerPct: 0.04, match: /^bullet/i, verified: false, note: "Solana order book. Interval not yet confirmed." },
-  { key: "bulk", name: "BULK", intervalH: 1, takerPct: 0.04, match: /^bulk/i, verified: false, note: "Solana perp exchange. Interval not yet confirmed." },
+  { key: "phoenix", name: "Phoenix", intervalH: 1, takerPct: 0.035, match: /^phoenix/i, verified: true, note: "Non-custodial order book on Solana. Funding settles hourly; 3.5 bps taker." },
+  { key: "gmtrade", name: "GMTrade", intervalH: 1, takerPct: 0.06, match: /gmx.*solana|gmtrade/i, verified: false, note: "GMX-style pools on Solana. Funding is continuous and paired with a borrow fee, so its rate is not comparable one to one. Watch only." },
+  { key: "bullet", name: "Bullet", intervalH: 1, takerPct: 0.04, match: /^bullet/i, verified: false, note: "Solana order book. Interval not yet confirmed. Watch only." },
+  { key: "bulk", name: "BULK", intervalH: 1, takerPct: 0.04, match: /^bulk/i, verified: false, note: "Solana perp exchange. Interval not yet confirmed. Watch only." },
 ];
 
 /** Never route to these. Drift was exploited on 1 April 2026; Jupiter Perps has no funding rate. */
 export const EXCLUDED_MARKETS = /drift|velocity|jupiter|flash|adrena|zeta/i;
 
 export const HOURS_PER_YEAR = 8760;
+
+/** Used when a venue reports no bid-ask (0 or missing): close to Pacifica's median across its markets. */
+export const DEFAULT_BID_ASK_PCT = 0.05;
 
 /** Well-known Solana mints, used when CoinGecko's platform map has no Solana address (BTC, ETH, SOL). */
 export const SOLANA_MINT_OVERRIDES: Record<string, { mint: string; label: string }> = {
@@ -82,6 +85,8 @@ export interface Quote {
   openInterest: number;
   volume24h: number;
   bidAskPct: number;
+  /** True when the venue did not report a spread and DEFAULT_BID_ASK_PCT is used. */
+  bidAskAssumed: boolean;
   basisPct: number;
   lastTradedAt: number;
 }
@@ -95,7 +100,8 @@ export function venueFor(t: Pick<CgDerivativeTicker, "market" | "exchange_id">):
   return VENUES.find((v) => v.match.test(t.market) || (t.exchange_id ? v.match.test(t.exchange_id) : false)) ?? null;
 }
 
-const normAsset = (s: string) => s.toUpperCase().replace(/^1000+/, "").replace(/^K(?=[A-Z]{3,}$)/, "");
+/** "1000BONK" and "kBONK" quote 1,000 tokens; strip the multiplier, keep real names like KAITO. */
+const normAsset = (s: string) => s.replace(/^k(?=[A-Z])/, "").toUpperCase().replace(/^1000+/, "");
 
 /** Normalise the raw CoinGecko feed into comparable per-hour quotes on Solana venues. Keeps the deepest market per venue and asset. */
 export function toQuotes(tickers: CgDerivativeTicker[], nowSec = Date.now() / 1000): Quote[] {
@@ -111,14 +117,14 @@ export function toQuotes(tickers: CgDerivativeTicker[], nowSec = Date.now() / 10
     const sym = t.symbol.toUpperCase().replace(/[-_/ ]/g, "");
     const rest = sym.replace(/^1000+/, "").replace(asset, "");
     if (rest && !STABLE_QUOTE.test(rest)) continue;
-    const scale = /^1000+/.test(sym) ? Number(sym.match(/^1000+/)![0]) : 1;
+    const scale = /^1000+/.test(sym) ? Number(sym.match(/^1000+/)![0]) : /^k[A-Z]/.test(t.symbol) || /^k[A-Z]/.test(t.index_id || "") ? 1000 : 1;
     const ratePct = Number(t.funding_rate);
     const hourlyPct = ratePct / venue.intervalH;
     const q: Quote = {
       asset, coinId: t.coin_id ?? null, venue, symbol: t.symbol, price: Number(t.price) / scale, ratePct, hourlyPct,
       aprPct: hourlyPct * HOURS_PER_YEAR,
       openInterest: Number(t.open_interest ?? 0), volume24h: Number(t.volume_24h ?? 0),
-      bidAskPct: Math.max(0, Number(t.spread ?? 0)), basisPct: Number(t.basis ?? 0), lastTradedAt: t.last_traded_at * 1000,
+      bidAskPct: Number(t.spread) > 0 ? Number(t.spread) : DEFAULT_BID_ASK_PCT, bidAskAssumed: !(Number(t.spread) > 0), basisPct: Number(t.basis ?? 0), lastTradedAt: t.last_traded_at * 1000,
     };
     const k = `${asset}:${venue.key}`;
     const prev = best.get(k);
@@ -183,7 +189,8 @@ function legFlags(q: Quote, a: Assumptions, side: "short" | "long"): Flag[] {
   else if (a.notional > q.openInterest * a.maxOiShare) f.push({ level: "warn", text: `Size is over ${a.maxOiShare * 100}% of ${q.venue.name} open interest` });
   if (q.bidAskPct > 0.15) f.push({ level: "warn", text: `Wide bid-ask on ${q.venue.name} (${q.bidAskPct.toFixed(2)}%)` });
   if (Math.abs(q.basisPct) > 0.5) f.push({ level: "warn", text: `${q.venue.name} perp is ${q.basisPct.toFixed(2)}% from its index` });
-  if (!q.venue.verified) f.push({ level: "info", text: `${q.venue.name} settlement interval is assumed (${q.venue.intervalH}h); not traded by the keeper` });
+  if (q.bidAskAssumed) f.push({ level: "info", text: `${q.venue.name} reports no bid-ask for this market; ${DEFAULT_BID_ASK_PCT}% assumed` });
+  if (!q.venue.verified) f.push({ level: "info", text: `${q.venue.name} is watch only: its funding is not yet verified as comparable, so the keeper does not trade it` });
   return f;
 }
 
@@ -266,9 +273,9 @@ function group(quotes: Quote[]) {
   return m;
 }
 
-/** Best tradable pair per asset first, then the rest by net APR. */
+/** Pairs the keeper can trade first, then passing watch-only pairs, then the rest, each by net APR. */
 export function rankOpportunities(o: Opportunity[]) {
-  return [...o].sort((x, y) => Number(y.tradable) - Number(x.tradable) || y.netAprPct - x.netAprPct);
+  return [...o].sort((x, y) => Number(y.tradable && y.verified) - Number(x.tradable && x.verified) || Number(y.tradable) - Number(x.tradable) || y.netAprPct - x.netAprPct);
 }
 
 /** Annualised volatility and a liquidation-safe leverage cap from hourly closes. */

@@ -28,7 +28,6 @@ export const metadata: Metadata = {
     description: DESC,
     url: "https://janushq.xyz",
     siteName: "Janus",
-    images: [{ url: "/opengraph-image.jpg", width: 1200, height: 630, alt: "Janus Protocol" }],
     locale: "en_US",
     type: "website",
   },
@@ -36,7 +35,6 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Janus | Market-neutral yield on Solana",
     description: DESC,
-    images: ["/twitter-image.jpg"],
   },
   formatDetection: { telephone: false },
 };

@@ -78,7 +78,8 @@ export default function HeroPlanet({ className = "" }: { className?: string }) {
     const uM = gl.getUniformLocation(pr, "u_m");
 
     let W = 0, H = 0, cell = 4, raf = 0, last = 0, visible = true;
-    let m = [9, 9], tg = [9, 9];
+    const m = [9, 9];
+    let tg = [9, 9];
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const draw = (t: number) => {

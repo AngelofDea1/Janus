@@ -8,7 +8,7 @@ import { ArrowUpRight, Loader2 } from "lucide-react";
 import ConnectWallet from "@/components/ConnectWallet";
 import { ASSETS, explorerTx, type AssetSymbol } from "@/lib/config";
 import { instructions } from "@/lib/vault";
-import { useLedger, useNow, useProtocol, useSend, useUserVault, useLogos } from "@/lib/hooks";
+import { useNow, useProtocol, useSend, useUserHistory, useUserVault, useLogos } from "@/lib/hooks";
 import { amount, duration, pct, timeAgo } from "@/lib/format";
 import TokenLogo from "@/components/TokenLogo";
 import { btnPrimary, Card, Empty, PageHeader, PageShell, SectionTitle, Skeleton, StatCell, StatRow, Toggle } from "@/components/ui/kit";
@@ -23,7 +23,7 @@ export default function PortfolioPage() {
   const protocol = useProtocol();
   const logos = useLogos(["usd-coin", "tether"]);
   const user = useUserVault(symbol);
-  const history = useLedger({ user: publicKey?.toBase58() });
+  const history = useUserHistory(symbol);
   const { send, busy } = useSend();
   const now = useNow(1000);
 
@@ -42,8 +42,8 @@ export default function PortfolioPage() {
   const d = user.data;
   const value = (d?.shares ?? 0) * price;
 
-  // Cost basis from this wallet's on-chain history for this vault
-  const mine = (history.data?.events ?? []).filter((e) => "vault" in e && e.vault === vault?.address);
+  // Cost basis from this wallet's own on-chain history for this vault
+  const mine = (history.events ?? []).filter((e) => "vault" in e && e.vault === vault?.address);
   const deposited = mine.filter((e) => e.kind === "Deposited").reduce((s, e) => s + (e as { assets: number }).assets, 0);
   const requested = mine.filter((e) => e.kind === "WithdrawalRequested").reduce((s, e) => s + (e as { assets: number }).assets, 0);
   const earned = value + requested - deposited;
@@ -65,7 +65,7 @@ export default function PortfolioPage() {
       {!d ? <Skeleton className="h-24 rounded-3xl" /> : (
         <StatRow cols={3}>
           <StatCell label={`Value (${symbol})`} value={amount(value)} />
-          <StatCell label="Earned" value={history.data ? `${earned >= 0 ? "" : "-"}${amount(Math.abs(earned), 4)}` : "…"} hint={deposited ? undefined : "No deposits found"} />
+          <StatCell label="Earned" value={!history.events ? "…" : deposited ? `${earned >= 0 ? "" : "-"}${amount(Math.abs(earned), 4)}` : "0"} hint={history.events && !deposited && d.shares > 0 ? "History older than 100 transactions" : undefined} />
           <StatCell label={a.share} value={amount(d.shares, 4)} />
         </StatRow>
       )}

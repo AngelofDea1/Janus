@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element -- wallet icons are data URIs from the wallet itself */
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
@@ -24,7 +25,7 @@ export default function ConnectWallet({ className = "" }: { className?: string }
   // once a wallet is selected, connect
   useEffect(() => {
     if (wallet && !connected && !connecting && open) connect().then(() => setOpen(false)).catch(() => {});
-  }, [wallet]); // eslint-disable-line
+  }, [wallet]); // only when the selected wallet changes
 
   if (!mounted) return <div className={`h-10 w-36 rounded-full bg-white/5 ${className}`} />;
 
@@ -35,7 +36,7 @@ export default function ConnectWallet({ className = "" }: { className?: string }
     return (
       <div className={`relative ${className}`} ref={ref}>
         <button onClick={() => setMenu(!menu)} className={`${base} bg-white/[0.06] hover:bg-white/10 border border-borderLine flex items-center gap-2 num`}>
-          {wallet?.adapter.icon && /* eslint-disable-next-line @next/next/no-img-element */ <img src={wallet.adapter.icon} alt="" className="w-4 h-4 rounded" />}
+          {wallet?.adapter.icon && <img src={wallet.adapter.icon} alt="" className="w-4 h-4 rounded" />}
           {shortAddr(a)}
         </button>
         {menu && (
@@ -56,7 +57,11 @@ export default function ConnectWallet({ className = "" }: { className?: string }
   }
 
   const installed = wallets.filter((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
-  const others = wallets.filter((w) => !installed.includes(w));
+  const SUGGESTED = [
+    { name: "Phantom", url: "https://phantom.com/download" },
+    { name: "Solflare", url: "https://solflare.com/download" },
+    { name: "Backpack", url: "https://backpack.app/downloads" },
+  ].filter((s) => !installed.some((w) => w.adapter.name === s.name));
 
   return (
     <>
@@ -73,18 +78,23 @@ export default function ConnectWallet({ className = "" }: { className?: string }
             </div>
             <Dialog.Description className="sr-only">Choose a Solana wallet</Dialog.Description>
             <div className="space-y-2">
-              {[...installed, ...others].map((w) => {
-                const ok = installed.includes(w);
-                return (
-                  <button key={w.adapter.name} onClick={() => (ok ? select(w.adapter.name) : window.open(w.adapter.url, "_blank"))}
-                    className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-borderLine transition-colors text-left">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={w.adapter.icon} alt="" className="w-9 h-9 rounded-xl" />
-                    <span className="font-semibold flex-1">{w.adapter.name}</span>
-                    <span className="text-xs text-muted">{ok ? "Detected" : "Install"}</span>
-                  </button>
-                );
-              })}
+              {installed.map((w) => (
+                <button key={w.adapter.name} onClick={() => select(w.adapter.name)}
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-borderLine transition-colors text-left">
+                  <img src={w.adapter.icon} alt="" className="w-9 h-9 rounded-xl" />
+                  <span className="font-semibold flex-1">{w.adapter.name}</span>
+                  <span className="text-xs text-muted">Detected</span>
+                </button>
+              ))}
+              {SUGGESTED.map((s) => (
+                <a key={s.name} href={s.url} target="_blank" rel="noreferrer"
+                  className="w-full flex items-center gap-3 p-3 rounded-2xl border border-borderLine hover:bg-white/[0.04] transition-colors">
+                  <span className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-sm font-semibold">{s.name[0]}</span>
+                  <span className="font-semibold flex-1">{s.name}</span>
+                  <span className="text-xs text-muted">Install</span>
+                </a>
+              ))}
+              {installed.length === 0 && <p className="pt-2 text-xs text-muted text-center">No Solana wallet found in this browser. Install one, set it to devnet, then refresh.</p>}
             </div>
           </Dialog.Content>
         </Dialog.Portal>

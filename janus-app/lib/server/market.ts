@@ -2,9 +2,10 @@ import {
   DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, VENUES, perpPerp, rankOpportunities, spotPerp, toQuotes,
   type Assumptions, type Opportunity, type Quote, type SpotLeg,
 } from "../funding";
-import { fillPoolFees, getCoinMeta, getDerivativeExchangeIds, getExchangeTickers, getSolanaDexes, getSolanaMints, getSpotLeg } from "./coingecko";
+import { fillPoolFees, getCoinMeta, getDerivativeExchangeIds, getExchangeTickers, getSolanaDexes, getSolanaMints, getSpotLeg, getXStocks } from "./coingecko";
+import { kindOf, type AssetKind } from "../assets";
 
-export interface TokenInfo { asset: string; coinId: string | null; name: string; image: string | null; price: number | null; change24h: number | null; mint: string | null }
+export interface TokenInfo { asset: string; coinId: string | null; kind: AssetKind; name: string; image: string | null; price: number | null; change24h: number | null; mint: string | null; spotLabel: string | null }
 export interface VenueInfo { key: string; name: string; intervalH: number; takerPct: number; verified: boolean; note: string; image: string | null; url: string | null; markets: number; openInterestUsd: number }
 
 export interface MarketSnapshot {
@@ -45,7 +46,13 @@ export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSna
   const assets = [...oiByAsset.entries()].sort((x, y) => y[1].oi - x[1].oi);
   const coinIds = assets.map(([, v]) => v.coinId).filter((x): x is string => Boolean(x));
 
-  const [meta, mints] = await Promise.all([getCoinMeta(coinIds).catch(() => ({})), getSolanaMints(coinIds).catch(() => ({} as Record<string, string>))]);
+  // tokenized stocks and ETFs: CoinGecko tracks their xStock versions on Solana (NVDAx, SPYx...), which give a logo and a Solana spot leg
+  const metaFirst = await getCoinMeta(coinIds).catch(() => ({} as Record<string, { image?: string }>));
+  const needX = assets.filter(([a, v]) => !(v.coinId && metaFirst[v.coinId]?.image) && ["stock", "index"].includes(kindOf(a, false))).map(([a]) => a);
+  const xstocks = await getXStocks(needX).catch(() => ({} as Awaited<ReturnType<typeof getXStocks>>));
+  for (const [a, v] of assets) if (xstocks[a] && !(v.coinId && metaFirst[v.coinId]?.image)) v.coinId = xstocks[a].id;
+  const allIds = assets.map(([, v]) => v.coinId).filter((x): x is string => Boolean(x));
+  const [meta, mints] = await Promise.all([getCoinMeta(allIds).catch(() => ({})), getSolanaMints(allIds).catch(() => ({} as Record<string, string>))]);
 
   // spot legs on Solana DEXes for the deepest tokens that exist on Solana
   const spot: Record<string, SpotLeg | undefined> = {};
@@ -60,7 +67,13 @@ export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSna
   const tokens: Record<string, TokenInfo> = {};
   for (const [asset, v] of assets) {
     const m = v.coinId ? (meta as Record<string, { name: string; image: string; current_price: number | null; price_change_percentage_24h: number | null }>)[v.coinId] : undefined;
-    tokens[asset] = { asset, coinId: v.coinId, name: m?.name ?? asset, image: m?.image ?? null, price: m?.current_price ?? null, change24h: m?.price_change_percentage_24h ?? null, mint: v.coinId ? mints[v.coinId] ?? null : null };
+    const x = xstocks[asset];
+    const kind: AssetKind = x ? (kindOf(asset, false) === "index" ? "index" : "stock") : kindOf(asset, Boolean(m));
+    tokens[asset] = {
+      asset, coinId: v.coinId, kind, name: x ? x.name.replace(/\s*xStock$/i, "") : m?.name ?? asset, image: m?.image ?? null,
+      price: m?.current_price ?? null, change24h: m?.price_change_percentage_24h ?? null,
+      mint: v.coinId ? mints[v.coinId] ?? null : null, spotLabel: x ? x.symbol : null,
+    };
   }
 
   const venues: VenueInfo[] = ok.map(({ v, detail }) => {

@@ -54,15 +54,18 @@ export default function AnalyticsPage() {
 function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; onOpen: (o: Opp) => void }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<"All pairs" | "Passing">("All pairs");
+  const [kind, setKind] = useState<"All" | "Crypto" | "Stocks" | "Other">("All");
   const [limit, setLimit] = useState(PAGE);
   const rows = useMemo(() => {
     const s = q.trim().toUpperCase();
     // one row per token: its best route. Other routes show in the detail popup and the calculator.
     const seen = new Set<string>();
     const best = (m?.opportunities ?? []).filter((o) => (seen.has(o.asset) ? false : (seen.add(o.asset), true)));
-    return best.filter((o) => (only === "All pairs" || o.tradable) && (!s || o.asset.includes(s) || (m?.tokens[o.asset]?.name ?? "").toUpperCase().includes(s)));
-  }, [m, q, only]);
-  useEffect(() => setLimit(PAGE), [q, only]);
+    const k = (a: string) => m?.tokens[a]?.kind ?? "crypto";
+    return best.filter((o) => (kind === "All" || (kind === "Crypto" ? k(o.asset) === "crypto" : kind === "Stocks" ? ["stock", "index"].includes(k(o.asset)) : ["fx", "commodity"].includes(k(o.asset)))) &&
+      (only === "All pairs" || o.tradable) && (!s || o.asset.includes(s) || (m?.tokens[o.asset]?.name ?? "").toUpperCase().includes(s)));
+  }, [m, q, only, kind]);
+  useEffect(() => setLimit(PAGE), [q, only, kind]);
   const venueImg = (key: string) => m?.venues.find((v) => v.key === key)?.image ?? null;
 
   return (
@@ -74,7 +77,10 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
           <span className="sr-only">Search tokens</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a token" className="w-full bg-transparent outline-none text-sm placeholder:text-muted/60" />
         </label>
-        <Toggle label="Filter" value={only} options={["All pairs", "Passing"] as const} onChange={setOnly} />
+        <div className="flex gap-2 overflow-x-auto">
+          <Toggle label="Asset class" value={kind} options={["All", "Crypto", "Stocks", "Other"] as const} onChange={setKind} />
+          <Toggle label="Filter" value={only} options={["All pairs", "Passing"] as const} onChange={setOnly} />
+        </div>
       </div>
 
       <Card className="overflow-hidden">
@@ -90,11 +96,11 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
                 return (
                   <button key={o.id} onClick={() => onOpen(o)} className="w-full text-left grid grid-cols-[1fr_auto_20px] md:grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] items-center gap-4 px-5 py-3.5 border-b last:border-b-0 border-borderLine hover:bg-white/[0.03] transition-colors">
                     <span className="flex items-center gap-3 min-w-0">
-                      <TokenLogo src={tok?.image} label={o.asset} size={30} />
+                      <TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={30} />
                       <span className="min-w-0">
                         <span className="block font-semibold">{o.asset}</span>
                         <span className="block text-xs text-muted truncate md:hidden">{o.short.venue.name} · {o.long ? o.long.venue.name : `${o.spot?.dex} spot`}</span>
-                        <span className="hidden md:block text-xs text-muted truncate">{tok?.name ?? o.asset}</span>
+                        <span className="hidden md:block text-xs text-muted truncate">{tok?.name ?? o.asset}{tok?.spotLabel ? ` · ${tok.spotLabel} on Solana` : ""}</span>
                       </span>
                     </span>
                     <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
@@ -104,12 +110,12 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
                     </span>
                     <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
                       {o.long ? (<><TokenLogo src={venueImg(o.long.venue.key)} label={o.long.venue.name} size={20} /><span className="truncate">{o.long.venue.name}</span><span className="text-muted num">{signedPct(o.long.aprPct, 1)}</span></>)
-                        : (<><TokenLogo src={tok?.image} label={o.asset} size={20} /><span className="truncate">Spot on {o.spot?.dex}</span></>)}
+                        : (<><TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={20} /><span className="truncate">Spot on {o.spot?.dex}</span></>)}
                     </span>
                     <span className="hidden md:block text-right text-sm num">{signedPct(o.grossAprPct, 1)}</span>
                     <span className="text-right">
                       <span className={`block font-semibold num ${o.tradable ? "" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</span>
-                      <span className="block text-[11px] text-muted md:hidden">{o.tradable ? "net APR" : "blocked"}</span>
+                      <span className="block text-[11px] text-muted">{!o.tradable ? "blocked" : o.verified ? "passes" : "watch only"}</span>
                     </span>
                     <ChevronRight className="w-4 h-4 text-muted" aria-hidden />
                   </button>
@@ -172,7 +178,7 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
               <label className="block">
                 <span className="text-sm text-muted">Pair</span>
                 <span className="mt-2 relative flex items-center h-12 rounded-2xl bg-background border border-borderLine focus-within:border-accent/60">
-                  <span className="pl-3"><TokenLogo src={tok?.image} label={o.asset} size={24} /></span>
+                  <span className="pl-3"><TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={24} /></span>
                   <select value={o.id} onChange={(e) => onSelect(e.target.value)} className="appearance-none w-full h-full bg-transparent pl-2 pr-9 outline-none text-sm font-semibold cursor-pointer">
                     {list.map((x) => <option key={x.id} value={x.id} className="bg-panel">{x.asset}: short {x.short.venue.name}, long {x.long ? x.long.venue.name : `${x.spot?.dex} spot`}</option>)}
                   </select>

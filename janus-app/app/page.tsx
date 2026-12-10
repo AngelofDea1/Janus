@@ -2,7 +2,6 @@
 
 import React from "react";
 import Link from "next/link";
-import Marquee from "react-fast-marquee";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import HeroPlanet from "@/components/HeroPlanet";
@@ -71,14 +70,16 @@ export default function Home() {
 
       {tape.length > 0 && (
         <section className="border-y border-borderLine py-4" aria-label="Live funding rates">
-          <Marquee speed={30} gradient={false} pauseOnHover play={!reduce}>
-            {tape.map((q) => (
-              <span key={q.asset + q.venue.key} className="mx-6 inline-flex items-center gap-2 text-sm num text-muted">
-                <TokenLogo src={logo(q.asset)} label={q.asset} size={20} />
+          <div className="marquee overflow-hidden">
+            <div className="marquee-track">
+            {[...tape, ...tape].map((q, i) => (
+              <span key={q.asset + q.venue.key + i} aria-hidden={i >= tape.length} className="mx-6 inline-flex shrink-0 items-center gap-2 text-sm num text-muted">
+                <TokenLogo src={logo(q.asset)} label={q.asset} kind={market.data?.tokens[q.asset]?.kind} size={20} />
                 <span className="text-foreground font-semibold">{q.asset}</span> {q.venue.name} {signedPct(q.aprPct, 1)}
               </span>
             ))}
-          </Marquee>
+            </div>
+          </div>
         </section>
       )}
 
@@ -110,7 +111,7 @@ export default function Home() {
             ) : top.length === 0 ? <p className="p-6 text-sm text-muted text-center">No pairs right now.</p> : top.map((o) => (
               <div key={o.id} className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine">
                 <div className="flex items-center gap-3 min-w-0">
-                  <TokenLogo src={logo(o.asset)} label={o.asset} size={32} />
+                  <TokenLogo src={logo(o.asset)} label={o.asset} kind={market.data?.tokens[o.asset]?.kind} size={32} />
                   <div className="min-w-0">
                     <div className="font-semibold">{o.asset}</div>
                     <div className="text-xs text-muted mt-0.5 truncate">Short {o.short.venue.name} · Long {o.long ? o.long.venue.name : `${o.spot?.dex ?? "Solana"} spot`}</div>

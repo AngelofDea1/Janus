@@ -1,7 +1,7 @@
 /** Run: npm test. Checks the funding maths that the UI and the keeper rely on. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toQuotes, perpPerp, spotPerp, accruedPnl, hedgeRisk, cpmmImpactPct, projectPosition, DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, type CgDerivativeTicker, type SpotLeg } from "../lib/funding";
+import { toQuotes, perpPerp, spotPerp, rankOpportunities, accruedPnl, hedgeRisk, cpmmImpactPct, projectPosition, DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, type CgDerivativeTicker, type SpotLeg } from "../lib/funding";
 
 const now = 1_800_000_000;
 const t = (market: string, index_id: string, funding_rate: number, extra: Partial<CgDerivativeTicker> = {}): CgDerivativeTicker => ({
@@ -19,10 +19,10 @@ test("only Solana perp DEXes are read; CEXs, Drift and Jupiter are ignored", () 
 });
 
 test("rates are normalised to per hour with each venue's interval", () => {
-  const q = toQuotes([t("Pacifica", "SOL", 0.00125), t("Phoenix", "SOL", 0.01)], now);
+  const q = toQuotes([t("Pacifica", "SOL", 0.00125), t("Phoenix", "SOL", 0.002)], now);
   const pac = q.find((x) => x.venue.key === "pacifica")!, phx = q.find((x) => x.venue.key === "phoenix")!;
   assert.equal(pac.hourlyPct, 0.00125);
-  assert.equal(phx.hourlyPct, 0.01 / 8);
+  assert.equal(phx.hourlyPct, 0.002, "Phoenix settles hourly too");
   assert.ok(Math.abs(pac.aprPct - 10.95) < 0.01, "0.00125% an hour is 10.95% APR");
 });
 
@@ -36,9 +36,9 @@ test("any token listed on a Solana perp DEX is picked up, stale and dated market
 });
 
 test("spot-perp shorts the best Solana perp and prices the Solana pool leg", () => {
-  const q = toQuotes([t("Pacifica", "SOL", 0.004), t("Phoenix", "SOL", 0.008)], now);
+  const q = toQuotes([t("Pacifica", "SOL", 0.004), t("Phoenix", "SOL", 0.003)], now);
   const [o] = spotPerp(q, { SOL: leg("SOL") });
-  assert.equal(o.short.venue.key, "pacifica", "0.004%/h beats 0.008%/8h");
+  assert.equal(o.short.venue.key, "pacifica", "0.004%/h beats 0.003%/h");
   const impact = 2 * cpmmImpactPct(DEFAULT_ASSUMPTIONS.notional, 60_000_000);
   assert.ok(Math.abs(o.costPct - (2 * 0.04 + 2 * 0.04 + impact + 0.01)) < 1e-12);
   assert.ok(Math.abs(o.netAprPct - ((0.004 * 336 - o.costPct) / 336) * HOURS_PER_YEAR) < 1e-9);
@@ -47,10 +47,11 @@ test("spot-perp shorts the best Solana perp and prices the Solana pool leg", () 
 });
 
 test("pairs on unverified venues are shown but flagged and not verified", () => {
-  const q = toQuotes([t("Phoenix", "SOL", 0.05)], now);
+  const q = toQuotes([t("GMX Perpetuals V2 (Solana)", "SOL", 0.05, { symbol: "SOL/USD[WSOL-USDC]" })], now);
   const [o] = spotPerp(q, { SOL: leg("SOL") });
+  assert.equal(o.short.venue.key, "gmtrade");
   assert.equal(o.verified, false);
-  assert.ok(o.flags.some((f) => /assumed/.test(f.text)));
+  assert.ok(o.flags.some((f) => /watch only/.test(f.text)));
 });
 
 test("a spread that cannot pay its costs inside the hold is blocked", () => {
@@ -68,11 +69,12 @@ test("negative funding never shows as a carry", () => {
 });
 
 test("perp-perp between two Solana venues", () => {
-  const q = toQuotes([t("Pacifica", "BTC", 0.003), t("Phoenix", "BTC", -0.008)], now);
+  const q = toQuotes([t("Pacifica", "BTC", 0.003), t("Phoenix", "BTC", -0.001)], now);
   const [o] = perpPerp(q);
   assert.equal(o.short.venue.key, "pacifica");
   assert.equal(o.long!.venue.key, "phoenix");
-  assert.ok(Math.abs(o.grossHourlyPct - (0.003 + 0.001)) < 1e-12);
+  assert.ok(Math.abs(o.grossHourlyPct - 0.004) < 1e-12);
+  assert.equal(o.verified, true);
 });
 
 test("symbol formats and 1000x contracts", () => {
@@ -101,4 +103,22 @@ test("hedge risk: flat prices give zero vol, volatile prices cap leverage", () =
   const wild = Array.from({ length: 200 }, (_, i) => 100 * (1 + 0.03 * Math.sin(i)));
   const r = hedgeRisk(wild)!;
   assert.ok(r.maxLeverage >= 1 && r.maxLeverage < 10);
+});
+
+test("real names starting with K are kept, kBONK is scaled", () => {
+  const q = toQuotes([t("Pacifica", "KAITO", 0.001, { symbol: "KAITO-PERP_USDC" }), t("Pacifica", "kBONK", 0.001, { symbol: "kBONK-PERP_USDC", price: "0.02" })], now);
+  assert.deepEqual(q.map((x) => x.asset).sort(), ["BONK", "KAITO"]);
+  assert.ok(Math.abs(q.find((x) => x.asset === "BONK")!.price - 0.00002) < 1e-12);
+});
+
+test("a missing bid-ask is never priced as free", () => {
+  const [q] = toQuotes([t("Phoenix", "SOL", 0.002, { spread: 0 })], now);
+  assert.equal(q.bidAskAssumed, true);
+  assert.ok(q.bidAskPct > 0);
+});
+
+test("pairs the keeper can trade rank first", () => {
+  const q = toQuotes([t("Pacifica", "SOL", 0.01), t("GMX Perpetuals V2 (Solana)", "ETH", 0.05, { symbol: "ETH/USD[WETH-USDC]" })], now);
+  const ranked = rankOpportunities(spotPerp(q, { SOL: leg("SOL"), ETH: leg("ETH") }));
+  assert.equal(ranked[0].asset, "SOL", "verified SOL above the higher but watch-only ETH");
 });

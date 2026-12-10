@@ -122,7 +122,9 @@ export async function getSpotLeg(asset: string, mint: string): Promise<SpotLeg |
   const pools = (stable.length ? stable : viaSol).sort((x, y) => Number(y.attributes.reserve_in_usd) - Number(x.attributes.reserve_in_usd));
   const p = pools[0];
   if (!p) return null;
-  const fee = p.attributes.pool_fee_percentage;
+  // fee from the pool record, else from the tier in its name ("SOL / USDC 0.04%")
+  const nameFee = p.attributes.name.match(/(\d+(?:\.\d+)?)%\s*$/)?.[1];
+  const fee = p.attributes.pool_fee_percentage ?? nameFee ?? null;
   const feeKnown = fee !== null && fee !== undefined && fee !== "" && Number.isFinite(Number(fee));
   return {
     asset, poolName: p.attributes.name, dex: prettyDex(p.relationships?.dex?.data?.id ?? "dex"), poolAddress: p.attributes.address,
@@ -178,4 +180,23 @@ export async function getPoolHourlyCloses(pool: string, hours = 720): Promise<{ 
   type R = { data: { attributes: { ohlcv_list: number[][] } } };
   const j = await cg<R>(`/onchain/networks/solana/pools/${pool}/ohlcv/hour?aggregate=1&limit=${Math.min(1000, hours)}&currency=usd`, 900);
   return j.data.attributes.ohlcv_list.map((r) => ({ t: r[0] * 1000, c: r[4] })).sort((a, b) => a.t - b.t);
+}
+
+/**
+ * xStock (tokenized stock on Solana) for each ticker, e.g. NVDA -> NVDAx. Only coins whose name says xStock are accepted,
+ * so a stock ticker never picks up an unrelated crypto logo.
+ */
+export async function getXStocks(tickers: string[]): Promise<Record<string, { id: string; name: string; symbol: string; image: string }>> {
+  const uniq = [...new Set(tickers.map((t) => t.toUpperCase()).filter((t) => /^[A-Z0-9]{1,10}$/.test(t)))].sort();
+  const out: Record<string, { id: string; name: string; symbol: string; image: string }> = {};
+  for (let i = 0; i < uniq.length; i += 50) {
+    const chunk = uniq.slice(i, i + 50);
+    const rows = await cg<CoinMeta[]>(`/coins/markets?vs_currency=usd&symbols=${chunk.map((t) => `${t.toLowerCase()}x`).join(",")}&include_tokens=all&per_page=250&sparkline=false`, 86_400);
+    for (const r of rows) {
+      if (!/xstock/i.test(r.name)) continue;
+      const t = r.symbol.toUpperCase().replace(/X$/, "");
+      if (chunk.includes(t) && (!out[t])) out[t] = { id: r.id, name: r.name, symbol: r.symbol.replace(/x$/i, "x").toUpperCase().replace(/X$/, "x"), image: r.image };
+    }
+  }
+  return out;
 }

@@ -49,9 +49,9 @@ export const DOCS: Doc[] = [
         "Vault figures are read from the Solana program and its events, never from a database.",
       ] },
       { h: "Normalising funding" },
-      { p: "CoinGecko reports funding as a percent per settlement. Janus divides it by the venue's settlement interval to get percent per hour, then multiplies by 8,760 for APR. Example: Pacifica settles every hour, so 0.00125% is 10.95% APR. A venue paying 0.01% every 8 hours is the same rate." },
+      { p: "CoinGecko reports funding as a percent per settlement. Janus divides it by the venue's settlement interval to get percent per hour, then multiplies by 8,760 for APR. Pacifica and Phoenix both settle every hour, so 0.00125% is 10.95% APR. A centralised exchange paying 0.01% every 8 hours would be the same rate." },
       { h: "Pairs" },
-      { ul: ["Spot vs perp (main strategy): short the Solana perp paying the most funding and hold the same size of the token, bought through Jupiter from Solana DEX pools.", "Perp vs perp: when two Solana perp DEXes list the same token, short where funding is highest and long where it is lowest."] },
+      { ul: ["Spot vs perp (main strategy): short the Solana perp paying the most funding and hold the same size of the token, bought through Jupiter from Solana DEX pools. Stocks use their xStock token on Solana (NVDAx, SPYx...).", "Perp vs perp: when two Solana perp DEXes list the same token, short where funding is highest and long where it is lowest."] },
       { h: "Costs" },
       { ul: [
         "Taker fee on open and close for every leg, at each venue's base-tier rate.",
@@ -63,7 +63,7 @@ export const DOCS: Doc[] = [
       { ul: [
         "Block: a perp leg under $100K open interest, funding that does not pay the short side, costs that take longer than the 14-day hold to earn back, spot impact above 1%.",
         "Warn: size above 2% of a leg's open interest, bid-ask above 0.15%, perp more than 0.5% from its index, a pool under $250K, breakeven past half the hold.",
-        "Info: venues whose settlement interval is not yet confirmed (shown, never traded by the keeper), pools without a published fee.",
+        "Info: watch-only venues (GMTrade, BULK) whose funding is not yet verified as comparable, markets with no reported bid-ask (0.05% assumed), pools without a published fee (fee read from the pool tier, else 0.25% assumed).",
         "Excluded: Drift (exploited April 2026) and pool-based perps without a funding rate such as Jupiter Perps.",
       ] },
       { h: "Hedge leverage" },
@@ -106,7 +106,7 @@ export const DOCS: Doc[] = [
       { ol: [
         "Pull live funding on Solana perp DEXes and Solana pool data from CoinGecko.",
         "Rank every hedged pair by net APR and drop any that fail a risk check.",
-        "Take the best pair above 2% net APR on a verified venue (Pacifica today).",
+        "Take the best pair above 2% net APR where every perp leg is on a verified venue (Pacifica or Phoenix).",
         "Work out what that pair earned on the vault's deployed capital since the last harvest.",
         "Call harvest_yield with that amount, the gross spread and the route.",
       ] },

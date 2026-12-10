@@ -8,6 +8,7 @@ import AreaChart from "./ui/AreaChart";
 import CoinGeckoCredit from "./CoinGeckoCredit";
 import { Skeleton } from "./ui/kit";
 import { useJson, type Market } from "@/lib/hooks";
+import { KIND_LABEL } from "@/lib/assets";
 import { compactUsd, hours, pct, price, signedPct, usd } from "@/lib/format";
 
 type Opp = Market["opportunities"][number];
@@ -35,11 +36,11 @@ function Body({ m, o, onModel }: { m: Market; o: Opp; onModel?: (id: string) => 
     <>
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <TokenLogo src={tok?.image} label={o.asset} size={40} />
+          <TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={40} />
           <div className="min-w-0">
             <Dialog.Title className="font-heading font-bold text-xl">{o.asset}</Dialog.Title>
             <Dialog.Description className="text-sm text-muted truncate">
-              {tok?.name ?? o.asset}{tok?.price != null && <> · {price(tok.price)}</>}{tok?.change24h != null && <> · {signedPct(tok.change24h, 1)} 24h</>}
+              {tok?.name ?? o.asset}{tok && tok.kind !== "crypto" && <> · {KIND_LABEL[tok.kind]}</>}{tok?.price != null && <> · {price(tok.price)}</>}{tok?.change24h != null && <> · {signedPct(tok.change24h, 1)} 24h</>}
             </Dialog.Description>
           </div>
         </div>
@@ -57,7 +58,7 @@ function Body({ m, o, onModel }: { m: Market; o: Opp; onModel?: (id: string) => 
         {o.long ? (
           <Leg title="Long perp" img={venueImg(o.long.venue.key)} name={o.long.venue.name} line1={`${signedPct(o.long.aprPct, 1)} funding APR`} line2={`${signedPct(o.long.ratePct, 4)} every ${o.long.venue.intervalH}h · OI ${compactUsd(o.long.openInterest)}`} />
         ) : o.spot ? (
-          <Leg title="Long spot" img={tok?.image} name={o.spot.dex} line1={`${compactUsd(o.spot.reserveUsd)} pool liquidity`} line2={`${o.spot.poolName.replace(/\s+\d+(\.\d+)?%$/, "")} · fee ${o.spot.feePct}%`} />
+          <Leg title={tok?.spotLabel ? `Long ${tok.spotLabel} spot` : "Long spot"} img={tok?.image} name={o.spot.dex} line1={`${compactUsd(o.spot.reserveUsd)} pool liquidity`} line2={`${o.spot.poolName.replace(/\s+\d+(\.\d+)?%$/, "")} · fee ${o.spot.feePct}%`} />
         ) : null}
       </div>
 

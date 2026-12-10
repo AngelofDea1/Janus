@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -33,7 +33,7 @@ export default function TradePage() {
   const vault = protocol.data?.vaults.find((v) => v.symbol === symbol);
   const price = vault?.sharePrice ?? 1;
   const n = Number(input) || 0;
-  const out = useMemo(() => (mode === "deposit" ? n / price : n * price), [n, price, mode]);
+  const out = mode === "deposit" ? n / price : n * price;
   const max = mode === "deposit" ? user.data?.asset ?? null : user.data?.shares ?? null;
   const over = max !== null && n > max + 1e-9;
   const capLeft = vault ? Math.max(0, vault.cap - vault.tvl) : Infinity;

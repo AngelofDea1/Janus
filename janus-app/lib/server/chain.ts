@@ -112,7 +112,10 @@ function tvlHistory(events: VaultEvent[], liveTvl: number) {
     if (cur !== null) pts.push({ t: e.ts, v: cur });
   }
   pts.push({ t: Date.now(), v: liveTvl });
-  return pts;
+  // keep the payload small: at most 160 points, always including the first and the live value
+  if (pts.length <= 160) return pts;
+  const step = (pts.length - 1) / 159;
+  return Array.from({ length: 160 }, (_, i) => pts[Math.round(i * step)]);
 }
 
 export const assetForVault = (vault: string): AssetSymbol | null =>
