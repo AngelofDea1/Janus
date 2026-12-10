@@ -86,10 +86,10 @@ export default function PortfolioPage() {
               return (
                 <Card key={r.address} className="p-5">
                   <div className="flex items-center justify-between gap-4">
-                    <div className="min-w-0">
+                    <div className="flex items-center gap-3 min-w-0"><TokenLogo src={logos[COIN_IDS[symbol]]?.image} label={symbol} size={32} /><div className="min-w-0">
                       <div className="font-heading font-bold text-lg num">{amount(r.assets)} {symbol}</div>
                       <div className="text-xs text-muted num">Request #{r.id} · {amount(r.shares, 4)} {a.share} burned</div>
-                    </div>
+                    </div></div>
                     <button disabled={!ready || !!busy} onClick={() => claim(r.address, r.assets)} className={`${btnPrimary} !h-11 !px-6 shrink-0`}>
                       {busy === "Claim" ? <Loader2 className="w-4 h-4 animate-spin" /> : ready ? "Claim" : duration(left)}
                     </button>
@@ -124,7 +124,7 @@ export default function PortfolioPage() {
           <Card className="overflow-hidden">
             {mine.slice(0, 12).map((e) => (
               <a key={e.sig + e.kind} href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine text-sm hover:bg-white/[0.02]">
-                <span>{e.kind === "Deposited" ? "Deposit" : e.kind === "WithdrawalRequested" ? "Withdrawal requested" : "Claimed"}</span>
+                <span className="flex items-center gap-3"><TokenLogo src={logos[COIN_IDS[symbol]]?.image} label={symbol} size={28} />{e.kind === "Deposited" ? "Deposit" : e.kind === "WithdrawalRequested" ? "Withdrawal requested" : "Claimed"}</span>
                 <span className="flex items-center gap-3 text-muted num">
                   {"assets" in e && <span className="text-foreground font-medium">{amount(e.assets)} {symbol}</span>}
                   <span className="hidden sm:inline">{timeAgo(e.ts)}</span>

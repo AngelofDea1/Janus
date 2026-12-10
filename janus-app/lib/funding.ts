@@ -53,6 +53,7 @@ export const VENUES: Venue[] = [
   { key: "phoenix", name: "Phoenix", intervalH: 8, takerPct: 0.035, match: /^phoenix/i, verified: false, note: "Non-custodial order book on Solana. Settlement interval not yet confirmed from its docs." },
   { key: "gmtrade", name: "GMTrade", intervalH: 1, takerPct: 0.06, match: /gmx.*solana|gmtrade/i, verified: false, note: "GMX-style pools on Solana. Funding and borrow fees work differently from order books." },
   { key: "bullet", name: "Bullet", intervalH: 1, takerPct: 0.04, match: /^bullet/i, verified: false, note: "Solana order book. Interval not yet confirmed." },
+  { key: "bulk", name: "BULK", intervalH: 1, takerPct: 0.04, match: /^bulk/i, verified: false, note: "Solana perp exchange. Interval not yet confirmed." },
 ];
 
 /** Never route to these. Drift was exploited on 1 April 2026; Jupiter Perps has no funding rate. */
@@ -141,7 +142,13 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = { notional: 10_000, holdHours: 3
 export type Severity = "info" | "warn" | "block";
 export interface Flag { level: Severity; text: string }
 
-export interface SpotLeg { asset: string; poolName: string; dex: string; poolAddress: string; reserveUsd: number; totalReserveUsd: number; feePct: number; feeKnown?: boolean; volume24h: number }
+export interface SpotLeg {
+  asset: string; poolName: string; dex: string; poolAddress: string; reserveUsd: number; totalReserveUsd: number; feePct: number; feeKnown?: boolean; volume24h: number;
+  /** Deepest stablecoin pools across Solana DEXes, for display. */
+  pools?: { dex: string; name: string; address: string; reserveUsd: number }[];
+  /** How many Solana DEXes list the token at all. */
+  dexCount?: number;
+}
 
 export interface Opportunity {
   id: string;

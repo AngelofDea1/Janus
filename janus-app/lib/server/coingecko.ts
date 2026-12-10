@@ -35,7 +35,31 @@ async function cg<T>(path: string, ttlSec: number): Promise<T> {
   });
 }
 
-/** Every derivatives ticker CoinGecko tracks (traded in the last 24h). */
+/** CoinGecko's ids for every derivatives exchange. */
+export const getDerivativeExchangeIds = () => cg<{ id: string; name: string }[]>("/derivatives/exchanges/list", 3600);
+
+interface CgExchangeTicker {
+  symbol: string; base: string; target: string; coin_id?: string | null; contract_type: string; last: number | null;
+  index: number | null; index_basis_percentage: number | null; bid_ask_spread: number | null; funding_rate: number | null;
+  open_interest_usd: number | null; converted_volume?: { usd?: string }; last_traded: number; expired_at: number | null;
+}
+interface CgExchangeDetail { name: string; image: string; url: string; open_interest_btc: number; number_of_perpetual_pairs: number; tickers?: CgExchangeTicker[] }
+
+/** One exchange with every unexpired market, mapped to the shape of the /derivatives tickers. */
+export async function getExchangeTickers(id: string): Promise<{ detail: CgExchangeDetail; tickers: CgDerivativeTicker[] }> {
+  const d = await cg<CgExchangeDetail>(`/derivatives/exchanges/${encodeURIComponent(id)}?include_tickers=unexpired`, 60);
+  const tickers = (d.tickers ?? []).map((t) => ({
+    market: d.name, exchange_id: id, symbol: t.symbol, index_id: t.base, coin_id: t.coin_id ?? null,
+    price: t.last ?? 0, contract_type: t.contract_type, index: t.index, basis: t.index_basis_percentage,
+    // this endpoint gives bid-ask as a fraction (0.0004 = 0.04%); the rest of Janus uses percent
+    spread: t.bid_ask_spread === null || t.bid_ask_spread === undefined ? null : t.bid_ask_spread * 100,
+    funding_rate: t.funding_rate, open_interest: t.open_interest_usd, volume_24h: Number(t.converted_volume?.usd ?? 0),
+    last_traded_at: t.last_traded, expired_at: t.expired_at,
+  }));
+  return { detail: d, tickers };
+}
+
+/** Every ticker CoinGecko tracks across the top exchanges (first 100 by default). Kept for reference only. */
 export const getDerivatives = () => cg<CgDerivativeTicker[]>("/derivatives", 60);
 
 export interface DerivExchange { id: string; name: string; image: string; url: string; open_interest_btc: number; number_of_perpetual_pairs: number; trade_volume_24h_btc: string }
@@ -86,6 +110,7 @@ const prettyDex = (id: string) =>
  * (SOL pairs as a fallback, since Jupiter routes through SOL). Liquidity for impact is the three deepest such pools.
  */
 export async function getSpotLeg(asset: string, mint: string): Promise<SpotLeg | null> {
+  // CoinGecko's token-pools endpoint covers every Solana DEX it indexes (Raydium, Orca, Meteora, Phoenix, Lifinity, PumpSwap...)
   const self = `solana_${mint}`;
   const j = await cg<{ data: PoolRow[] }>(`/onchain/networks/solana/tokens/${mint}/pools?page=1`, 600);
   const other = (p: PoolRow) => {
@@ -105,7 +130,32 @@ export async function getSpotLeg(asset: string, mint: string): Promise<SpotLeg |
     totalReserveUsd: pools.slice(0, 3).reduce((s, x) => s + Number(x.attributes.reserve_in_usd || 0), 0),
     feePct: feeKnown ? Number(fee) : DEFAULT_POOL_FEE_PCT, feeKnown,
     volume24h: Number(p.attributes.volume_usd?.h24 ?? 0),
+    pools: pools.slice(0, 5).map((x) => ({ dex: prettyDex(x.relationships?.dex?.data?.id ?? "dex"), name: x.attributes.name, address: x.attributes.address, reserveUsd: Number(x.attributes.reserve_in_usd) })),
+    dexCount: new Set(j.data.map((x) => x.relationships?.dex?.data?.id)).size,
   };
+}
+
+/** Solana DEXes CoinGecko indexes on-chain. */
+export async function getSolanaDexes(): Promise<{ id: string; name: string }[]> {
+  const out: { id: string; name: string }[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const j = await cg<{ data: { id: string; attributes: { name: string } }[] }>(`/onchain/networks/solana/dexes?page=${page}`, 86_400);
+    out.push(...j.data.map((d) => ({ id: d.id, name: d.attributes.name })));
+    if (j.data.length < 100) break;
+  }
+  return out;
+}
+
+/** Name, logo and price by ticker symbol (highest market cap wins), for places that only know a symbol. */
+export async function getCoinMetaBySymbols(symbols: string[]): Promise<Record<string, CoinMeta>> {
+  const uniq = [...new Set(symbols.map((s) => s.toLowerCase()).filter((s) => /^[a-z0-9]{1,15}$/.test(s)))].sort();
+  if (!uniq.length) return {};
+  const out: Record<string, CoinMeta> = {};
+  for (let i = 0; i < uniq.length; i += 50) {
+    const rows = await cg<CoinMeta[]>(`/coins/markets?vs_currency=usd&symbols=${uniq.slice(i, i + 50).join(",")}&include_tokens=top&per_page=250&sparkline=false`, 3600);
+    for (const r of rows) { const k = r.symbol.toUpperCase(); if (!out[k] || (r.market_cap ?? 0) > (out[k].market_cap ?? 0)) out[k] = r; }
+  }
+  return out;
 }
 
 /** Fill in pool fees the token-pools endpoint left out, in one request. */

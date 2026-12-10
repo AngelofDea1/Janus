@@ -93,6 +93,20 @@ function Body({ m, o, onModel }: { m: Market; o: Opp; onModel?: (id: string) => 
         </div>
       )}
 
+      {o.spot?.pools && o.spot.pools.length > 1 && (
+        <div className="mt-6">
+          <div className="text-sm font-semibold mb-2">{o.asset} spot liquidity on Solana</div>
+          <div className="rounded-2xl border border-borderLine divide-y divide-borderLine">
+            {o.spot.pools.map((p) => (
+              <a key={p.address} href={`https://www.geckoterminal.com/solana/pools/${p.address}`} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-white/[0.03]">
+                <span className="truncate">{p.dex} <span className="text-muted">{p.name.replace(/\s+\d+(\.\d+)?%$/, "")}</span></span>
+                <span className="num shrink-0">{compactUsd(p.reserveUsd)}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
       {o.spot && <Hedge pool={o.spot.poolAddress} />}
 
       <div className="mt-6 flex flex-col sm:flex-row gap-2">

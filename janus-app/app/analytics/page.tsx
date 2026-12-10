@@ -41,6 +41,7 @@ export default function AnalyticsPage() {
         </StatRow>
       )}
 
+      {m && <Venues m={m} />}
       <Monitor m={m} loading={market.loading} onOpen={setOpen} />
       <div ref={calcRef} className="scroll-mt-28"><Calculator m={m} selected={modelId} onSelect={setModelId} /></div>
       <VaultSection />
@@ -78,7 +79,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
 
       <Card className="overflow-hidden">
         {!m ? <div className="p-5 space-y-3">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12" />)}</div>
-          : rows.length === 0 ? <Empty title={q ? "No token matches" : "Nothing passes right now"} body={q ? "Try another symbol." : "Funding on Solana perps is too low to cover costs at the moment. Janus waits."} />
+          : rows.length === 0 ? <Empty title={q ? "No token matches" : only === "Passing" ? "No pair covers its costs right now" : "No Solana markets loaded"} body={q ? "Try another symbol." : only === "Passing" ? "Every pair below is still listed under All pairs with the check that blocks it. Funding changes every hour." : "CoinGecko returned no markets from Solana perp DEXes. Try again shortly."} />
           : (
             <>
               <div className="hidden md:grid grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] gap-4 px-5 py-3 text-xs text-muted border-b border-borderLine">
@@ -121,6 +122,32 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
         <div className="mt-4 flex justify-center"><button onClick={() => setLimit(rows.length)} className="h-11 px-5 rounded-full border border-borderLine text-sm font-semibold hover:bg-white/5">Show all {rows.length}</button></div>
       )}
       <CoinGeckoCredit onchain className="mt-3 text-center" />
+    </>
+  );
+}
+
+function Venues({ m }: { m: Market }) {
+  return (
+    <>
+      <SectionTitle>Where Janus trades</SectionTitle>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Card className="p-5">
+          <div className="text-sm text-muted">Short leg: Solana perp DEXes</div>
+          <div className="mt-3 space-y-3">
+            {m.venues.map((v) => (
+              <div key={v.key} className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2.5 font-semibold"><TokenLogo src={v.image} label={v.name} size={26} />{v.name}</span>
+                <span className="text-xs text-muted num text-right">{v.markets} markets · {compactUsd(v.openInterestUsd)} OI{v.verified ? "" : " · watch only"}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card className="p-5">
+          <div className="text-sm text-muted">Long leg: Solana spot DEXes via Jupiter</div>
+          <div className="mt-3 font-heading font-bold text-2xl num">{m.stats.spotDexes || "All"} DEXes</div>
+          <p className="mt-1 text-xs text-muted leading-relaxed">{m.spotDexes.slice(0, 8).join(", ")}{m.spotDexes.length > 8 ? ` and ${m.spotDexes.length - 8} more` : ""}. Janus picks each token&apos;s deepest USDC or USDT pool across all of them.</p>
+        </Card>
+      </div>
     </>
   );
 }

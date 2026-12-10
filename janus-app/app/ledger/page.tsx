@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Card, Empty, ErrorState, PageHeader, PageShell, Segmented, Skeleton, TabPanel } from "@/components/ui/kit";
-import { useLedger, useProtocol } from "@/lib/hooks";
+import TokenLogo from "@/components/TokenLogo";
+import { routeAsset, useLedger, useProtocol, useSymbolLogos } from "@/lib/hooks";
 import { explorerTx, shortAddr } from "@/lib/config";
 import { amount, isLegacyRoute, pct, timeAgo } from "@/lib/format";
 import type { VaultEvent } from "@/lib/vault";
@@ -21,6 +22,7 @@ export default function LedgerPage() {
   const protocol = useProtocol();
   const symFor = (vault: string) => protocol.data?.vaults.find((v) => v.address === vault)?.symbol ?? "";
 
+  const logos = useSymbolLogos([...(data?.events ?? []).map((e) => (e.kind === "YieldHarvested" ? routeAsset(e.route) : "")), "USDC", "USDT"]);
   const events = (data?.events ?? []).filter((e) =>
     e.kind !== "FaucetClaimed" && (tab === "all" || e.kind === tab || (tab === "withdrawals" && (e.kind === "WithdrawalRequested" || e.kind === "WithdrawalCompleted"))));
 
@@ -31,7 +33,7 @@ export default function LedgerPage() {
         <TabPanel value={tab}>
           {!data ? (error ? <Card><ErrorState text={error} onRetry={reload} /></Card> : <div className="space-y-2">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16 rounded-2xl" />)}</div>) : (
             <Card className="overflow-hidden">
-              {events.length === 0 ? <Empty title="Nothing here yet" body="Events appear seconds after they confirm on-chain." /> : events.map((e) => <Line key={e.sig + e.kind} e={e} sym={"vault" in e ? symFor(e.vault) : ""} />)}
+              {events.length === 0 ? <Empty title="Nothing here yet" body="Events appear seconds after they confirm on-chain." /> : events.map((e) => <Line key={e.sig + e.kind} e={e} sym={"vault" in e ? symFor(e.vault) : ""} logos={logos} />)}
             </Card>
           )}
         </TabPanel>
@@ -41,8 +43,9 @@ export default function LedgerPage() {
   );
 }
 
-function Line({ e, sym }: { e: VaultEvent; sym: string }) {
+function Line({ e, sym, logos }: { e: VaultEvent; sym: string; logos: Record<string, { image: string }> }) {
   let title = "", sub = "", value = "";
+  const asset = e.kind === "YieldHarvested" ? routeAsset(e.route) || sym : sym;
   switch (e.kind) {
     case "YieldHarvested":
       title = e.route || "Harvest";
@@ -57,9 +60,12 @@ function Line({ e, sym }: { e: VaultEvent; sym: string }) {
   }
   return (
     <a href={explorerTx(e.sig)} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-4 px-5 py-4 border-b last:border-b-0 border-borderLine hover:bg-white/[0.02] transition-colors">
-      <div className="min-w-0">
-        <div className="font-medium truncate">{title}</div>
-        <div className="text-xs text-muted mt-0.5 truncate num">{sub}</div>
+      <div className="flex items-center gap-3 min-w-0">
+        <TokenLogo src={logos[asset]?.image} label={asset || "?"} size={32} />
+        <div className="min-w-0">
+          <div className="font-medium truncate">{title}</div>
+          <div className="text-xs text-muted mt-0.5 truncate num">{sub}</div>
+        </div>
       </div>
       <div className="flex items-center gap-3 shrink-0 text-right">
         <div>

@@ -2,7 +2,7 @@ import {
   DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, VENUES, perpPerp, rankOpportunities, spotPerp, toQuotes,
   type Assumptions, type Opportunity, type Quote, type SpotLeg,
 } from "../funding";
-import { fillPoolFees, getCoinMeta, getDerivativeExchanges, getDerivatives, getSolanaMints, getSpotLeg } from "./coingecko";
+import { fillPoolFees, getCoinMeta, getDerivativeExchangeIds, getExchangeTickers, getSolanaDexes, getSolanaMints, getSpotLeg } from "./coingecko";
 
 export interface TokenInfo { asset: string; coinId: string | null; name: string; image: string | null; price: number | null; change24h: number | null; mint: string | null }
 export interface VenueInfo { key: string; name: string; intervalH: number; takerPct: number; verified: boolean; note: string; image: string | null; url: string | null; markets: number; openInterestUsd: number }
@@ -14,19 +14,27 @@ export interface MarketSnapshot {
   opportunities: Opportunity[];
   tokens: Record<string, TokenInfo>;
   venues: VenueInfo[];
-  stats: { tokens: number; markets: number; withSpot: number; oiWeightedAprPct: number; openInterestUsd: number };
+  stats: { tokens: number; markets: number; withSpot: number; oiWeightedAprPct: number; openInterestUsd: number; spotDexes: number };
+  spotDexes: string[];
   source: "CoinGecko";
 }
 
 /** How many tokens get a spot-leg lookup per refresh (deepest perps first). */
-const SPOT_LOOKUPS = 40;
+const SPOT_LOOKUPS = 60;
 
 export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSnapshot> {
   const clean = Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined && Number.isFinite(v))) as Partial<Assumptions>;
   const assumptions = { ...DEFAULT_ASSUMPTIONS, ...clean };
 
-  const [tickers, exchanges] = await Promise.all([getDerivatives(), getDerivativeExchanges().catch(() => [])]);
-  const quotes = toQuotes(tickers);
+  // every Solana perp DEX CoinGecko tracks, with its full market list
+  const ids = await getDerivativeExchangeIds();
+  const found = VENUES.map((v) => ({ v, ex: ids.find((e) => v.match.test(e.name) || v.match.test(e.id)) })).filter((x) => x.ex);
+  const pulled = await Promise.all(found.map(async ({ v, ex }) => {
+    try { return { v, id: ex!.id, ...(await getExchangeTickers(ex!.id)) }; } catch { return null; }
+  }));
+  const ok = pulled.filter((x): x is NonNullable<typeof x> => x !== null);
+  const quotes = toQuotes(ok.flatMap((x) => x.tickers));
+  const spotDexes = await getSolanaDexes().catch(() => []);
 
   // token universe: every asset listed on a Solana perp DEX, deepest first
   const oiByAsset = new Map<string, { oi: number; coinId: string | null }>();
@@ -55,10 +63,9 @@ export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSna
     tokens[asset] = { asset, coinId: v.coinId, name: m?.name ?? asset, image: m?.image ?? null, price: m?.current_price ?? null, change24h: m?.price_change_percentage_24h ?? null, mint: v.coinId ? mints[v.coinId] ?? null : null };
   }
 
-  const venues: VenueInfo[] = VENUES.map((v) => {
-    const ex = exchanges.find((e) => v.match.test(e.name) || v.match.test(e.id));
+  const venues: VenueInfo[] = ok.map(({ v, detail }) => {
     const mine = quotes.filter((q) => q.venue.key === v.key);
-    return { key: v.key, name: v.name, intervalH: v.intervalH, takerPct: v.takerPct, verified: v.verified, note: v.note, image: ex?.image ?? null, url: ex?.url ?? null, markets: mine.length, openInterestUsd: mine.reduce((s, q) => s + q.openInterest, 0) };
+    return { key: v.key, name: v.name, intervalH: v.intervalH, takerPct: v.takerPct, verified: v.verified, note: v.note, image: detail.image ?? null, url: detail.url ?? null, markets: mine.length, openInterestUsd: mine.reduce((s, q) => s + q.openInterest, 0) };
   }).filter((v) => v.markets > 0);
 
   const totalOi = quotes.reduce((s, q) => s + q.openInterest, 0);
@@ -67,8 +74,9 @@ export async function getMarket(a: Partial<Assumptions> = {}): Promise<MarketSna
     stats: {
       tokens: assets.length, markets: quotes.length, withSpot: Object.values(spot).filter(Boolean).length,
       oiWeightedAprPct: totalOi > 0 ? quotes.reduce((s, q) => s + q.hourlyPct * HOURS_PER_YEAR * q.openInterest, 0) / totalOi : 0,
-      openInterestUsd: totalOi,
+      openInterestUsd: totalOi, spotDexes: spotDexes.length,
     },
+    spotDexes: spotDexes.map((d) => d.name),
     source: "CoinGecko",
   };
 }

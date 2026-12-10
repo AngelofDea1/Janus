@@ -3,7 +3,8 @@
 import React from "react";
 import { ArrowUpRight, Check } from "lucide-react";
 import { Card, ErrorState, PageHeader, PageShell, Row, SectionTitle, Skeleton, StatCell, StatRow } from "@/components/ui/kit";
-import { useLedger, useProtocol } from "@/lib/hooks";
+import TokenLogo from "@/components/TokenLogo";
+import { useLedger, useLogos, useProtocol } from "@/lib/hooks";
 import { explorerAddr, explorerTx, PROGRAM_ID, shortAddr } from "@/lib/config";
 import { amount, duration, timeAgo, usd } from "@/lib/format";
 
@@ -19,6 +20,7 @@ const ROADMAP = [
 export default function GovernancePage() {
   const { data, error, reload } = useProtocol();
   const admin = useLedger({ kind: "AdminAction" });
+  const logos = useLogos(["usd-coin", "tether"]);
 
   return (
     <PageShell wide>
@@ -45,7 +47,7 @@ export default function GovernancePage() {
           <div className="grid sm:grid-cols-2 gap-3">
             {data.vaults.map((v) => (
               <Card key={v.symbol} className="px-5 py-2">
-                <div className="pt-3 pb-1 font-heading font-bold">{v.symbol} vault</div>
+                <div className="pt-3 pb-1 font-heading font-bold flex items-center gap-2"><TokenLogo src={logos[v.symbol === "USDC" ? "usd-coin" : "tether"]?.image} label={v.symbol} size={22} />{v.symbol} vault</div>
                 <dl className="divide-y divide-borderLine">
                   <Row k="Deposit cap" v={`${amount(v.cap, 0)} ${v.symbol}`} />
                   <Row k="Withdrawal delay" v={duration(v.withdrawalDelay * 1000)} />
