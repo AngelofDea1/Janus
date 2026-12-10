@@ -25,7 +25,7 @@ export function StatCell({ label, value, hint }: { label: string; value: React.R
     <div className="px-4 py-5 text-center min-w-0">
       <div className="font-heading font-bold text-xl sm:text-2xl num truncate">{value}</div>
       <div className="mt-1 text-xs text-muted">{label}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-muted/70">{hint}</div>}
+      {hint && <div className="mt-0.5 text-[11px] text-muted">{hint}</div>}
     </div>
   );
 }

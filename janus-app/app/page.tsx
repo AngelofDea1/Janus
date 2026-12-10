@@ -66,7 +66,7 @@ export default function Home() {
           <Stat label="Trailing APY" value={usdc?.apyPct ?? 0} format={{ maximumFractionDigits: 1, minimumFractionDigits: 1 }} suffix="%" />
           <Stat label="jUSDC price" value={usdc?.sharePrice ?? 1} format={{ minimumFractionDigits: 4, maximumFractionDigits: 4 }} />
         </motion.div>
-        <p className="relative z-10 mt-3 text-[11px] text-muted/70">Live from Solana devnet</p>
+        <p className="relative z-10 mt-3 text-[11px] text-muted">Live from Solana devnet</p>
       </section>
 
       {tape.length > 0 && (

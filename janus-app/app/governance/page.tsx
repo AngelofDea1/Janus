@@ -64,7 +64,7 @@ export default function GovernancePage() {
             <ul className="space-y-3">
               {ROADMAP.map((r) => (
                 <li key={r.t} className="flex gap-3 text-sm">
-                  <span className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center ${r.done ? "bg-accent text-white" : "border border-borderLine"}`} aria-label={r.done ? "Done" : "Not yet"}>
+                  <span className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center ${r.done ? "bg-accent text-white" : "border border-borderLine"}`} role="img" aria-label={r.done ? "Done" : "Not yet"}>
                     {r.done && <Check className="w-3 h-3" />}
                   </span>
                   <span className={r.done ? "" : "text-muted"}>{r.t}</span>

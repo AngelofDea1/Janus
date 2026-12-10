@@ -13,12 +13,13 @@ import { compactUsd, hours, pct, price, signedPct, usd } from "@/lib/format";
 
 type Opp = Market["opportunities"][number];
 
-export default function OpportunityDialog({ m, opp, onClose, onModel }: { m: Market; opp: Opp | null; onClose: () => void; onModel?: (id: string) => void }) {
+/** returnTo: the element that opened the dialog. It opens from a row rather than a Dialog.Trigger, so focus is handed back explicitly. */
+export default function OpportunityDialog({ m, opp, onClose, onModel, returnTo }: { m: Market; opp: Opp | null; onClose: () => void; onModel?: (id: string) => void; returnTo?: React.RefObject<HTMLElement | null> }) {
   return (
     <Dialog.Root open={!!opp} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm data-[state=open]:animate-[fade_150ms_ease-out]" />
-        <Dialog.Content className="fixed z-[101] inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:w-[calc(100%-2rem)] sm:max-w-xl max-h-[88svh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-panel border border-borderLine p-5 sm:p-6 outline-none">
+        <Dialog.Content onCloseAutoFocus={(e) => { const el = returnTo?.current; if (el?.isConnected) { e.preventDefault(); el.focus(); } }} className="fixed z-[101] inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:w-[calc(100%-2rem)] sm:max-w-xl max-h-[88svh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-panel border border-borderLine p-5 sm:p-6 outline-none">
           {opp && <Body m={m} o={opp} onModel={onModel} />}
         </Dialog.Content>
       </Dialog.Portal>

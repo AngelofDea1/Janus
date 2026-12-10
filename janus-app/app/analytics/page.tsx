@@ -22,6 +22,7 @@ export default function AnalyticsPage() {
   const [open, setOpen] = useState<Opp | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const calcRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const best = m?.opportunities.find((o) => o.tradable && o.verified) ?? m?.opportunities.find((o) => o.tradable);
   const model = (id: string) => {
@@ -44,11 +45,11 @@ export default function AnalyticsPage() {
       )}
 
       {m && <Venues m={m} />}
-      <Monitor m={m} loading={market.loading} onOpen={setOpen} />
+      <Monitor m={m} loading={market.loading} onOpen={(o, el) => { openerRef.current = el; setOpen(o); }} />
       <div ref={calcRef} className="scroll-mt-28"><Calculator m={m} selected={modelId} onSelect={setModelId} /></div>
       <VaultSection />
       {m && <Method m={m} />}
-      {m && <OpportunityDialog m={m} opp={open} onClose={() => setOpen(null)} onModel={model} />}
+      {m && <OpportunityDialog m={m} opp={open} onClose={() => setOpen(null)} onModel={model} returnTo={openerRef} />}
     </PageShell>
   );
 }
@@ -56,7 +57,7 @@ export default function AnalyticsPage() {
 /** One short line on why a pair is not traded: the first blocking check, or the unverified venue. */
 const why = (o: Opp) => (!o.tradable ? o.flags.find((f) => f.level === "block")?.text ?? "Fails a risk check" : !o.verified ? "Watch only: venue interval and fees not yet verified" : null);
 
-function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; onOpen: (o: Opp) => void }) {
+function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; onOpen: (o: Opp, opener: HTMLElement) => void }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<"All pairs" | "Passing">("All pairs");
   const [kind, setKind] = useState<"All" | "Crypto" | "Stocks" | "Other">("All");
@@ -106,7 +107,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
               {rows.slice(0, all ? rows.length : TOP).map((o, i) => {
                 const tok = m.tokens[o.asset];
                 return (
-                  <button key={o.id} onClick={() => onOpen(o)} className="w-full text-left grid grid-cols-[1fr_auto_20px] md:grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] items-center gap-4 px-5 py-3.5 border-b last:border-b-0 border-borderLine hover:bg-white/[0.03] transition-colors">
+                  <button key={o.id} onClick={(e) => onOpen(o, e.currentTarget)} className="w-full text-left grid grid-cols-[1fr_auto_20px] md:grid-cols-[1.4fr_1.2fr_1.2fr_0.8fr_0.8fr_20px] items-center gap-4 px-5 py-3.5 border-b last:border-b-0 border-borderLine hover:bg-white/[0.03] transition-colors">
                     <span className="flex items-center gap-3 min-w-0">
                       <span className="w-5 shrink-0 text-xs text-muted num text-right">{i + 1}</span>
                       <TokenLogo src={tok?.image} label={o.asset} kind={tok?.kind} size={30} />
@@ -114,7 +115,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
                         <span className="block font-semibold">{o.asset}</span>
                         <span className="block text-xs text-muted truncate md:hidden">{o.short.venue.name} · {o.long ? o.long.venue.name : `${o.spot?.dex} spot`}</span>
                         <span className="hidden md:block text-xs text-muted truncate">{tok?.name ?? o.asset}{tok?.spotLabel ? ` · ${tok.spotLabel} on Solana` : ""}</span>
-                        {why(o) && <span className="block text-[11px] text-amber-300/80 truncate" title={why(o)!}>{why(o)}</span>}
+
                       </span>
                     </span>
                     <span className="hidden md:flex items-center gap-2 min-w-0 text-sm">
@@ -129,7 +130,7 @@ function Monitor({ m, loading, onOpen }: { m: Market | null; loading: boolean; o
                     <span className="hidden md:block text-right text-sm num">{signedPct(o.grossAprPct, 1)}</span>
                     <span className="text-right">
                       <span className={`block font-semibold num ${o.tradable ? "" : "text-muted"}`}>{signedPct(o.netAprPct, 1)}</span>
-                      <span className="block text-[11px] text-muted">{!o.tradable ? "blocked" : o.verified ? "passes" : "watch only"}</span>
+                      <span className="block text-[11px] text-muted" title={why(o) ?? "Passes every check; the keeper can trade it"}>{!o.tradable ? "blocked" : o.verified ? "passes" : "watch only"}</span>
                     </span>
                     <ChevronRight className="w-4 h-4 text-muted" aria-hidden />
                   </button>
@@ -191,7 +192,7 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
           <div className="grid lg:grid-cols-[1fr_1.1fr] gap-6 lg:gap-10">
             <div className="space-y-6">
               <div>
-                <span className="text-sm text-muted">Pair</span>
+                <span id="pair-label" className="text-sm text-muted">Pair</span>
                 <PairPicker m={m} value={o} onChange={onSelect} />
               </div>
               <div>
@@ -213,7 +214,7 @@ function Calculator({ m, selected, onSelect }: { m: Market | null; selected: str
                   <Slider.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-white/10">
                     <Slider.Range className="absolute h-full rounded-full bg-accent" />
                   </Slider.Track>
-                  <Slider.Thumb className="block h-6 w-6 rounded-full border-2 border-accent bg-white shadow-lg outline-none transition-transform hover:scale-110 focus-visible:ring-4 focus-visible:ring-accent/40" />
+                  <Slider.Thumb aria-label="Holding period in days" className="block h-6 w-6 rounded-full border-2 border-accent bg-white shadow-lg outline-none transition-transform hover:scale-110 focus-visible:ring-4 focus-visible:ring-accent/40" />
                 </Slider.Root>
                 <div className="mt-3 grid grid-cols-5 gap-2">
                   {HOLDS.map((d) => <button key={d} onClick={() => setDays(d)} aria-pressed={d === days} className={`h-10 rounded-full border text-xs font-semibold num transition-colors ${d === days ? "border-white/30 bg-white/10 text-foreground" : "border-borderLine text-muted hover:text-foreground"}`}>{d}d</button>)}
@@ -302,8 +303,8 @@ function HedgeCard({ h, route }: { h: HedgeView; route?: string }) {
     <Card className="mt-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="font-heading font-bold">Live perp leg on Pacifica {h.network}</div>
-          {route && <div className="text-xs text-muted mt-0.5">Hedging {route}</div>}
+          <div className="font-heading font-bold">Live hedge on Pacifica {h.network}</div>
+          {route && <div className="text-xs text-muted mt-0.5">The keeper&apos;s real Pacifica position for {route}</div>}
         </div>
         <a href={h.app} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full border border-borderLine text-xs font-semibold inline-flex items-center gap-1 hover:bg-white/5">Open Pacifica <ArrowUpRight className="w-3.5 h-3.5" /></a>
       </div>
@@ -312,7 +313,7 @@ function HedgeCard({ h, route }: { h: HedgeView; route?: string }) {
           <KV k="Position" v={`${p.side === "ask" ? "Short" : "Long"} ${p.amount} ${p.symbol}`} />
           <KV k="Entry / mark" v={`${price(Number(p.entry_price))} / ${p.mark ? price(p.mark) : "n/a"}`} />
           <KV k="Size held" v={p.usd !== undefined ? usd(p.usd) : "n/a"} />
-          <KV k="Vault capital deployed" v={h.target ? usd(h.target.deployedUsd) : "n/a"} />
+          <KV k="Vault capital it covers" v={h.target ? usd(h.target.deployedUsd) : "n/a"} />
           <KV k="Unrealised PnL" v={p.upnl !== undefined ? signed(p.upnl) : "n/a"} />
           <KV k="Funding (Pacifica)" v={`${Number(p.funding).toFixed(4)} USDC`} />
         </dl>

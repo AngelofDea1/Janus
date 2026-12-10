@@ -79,6 +79,7 @@ export default function TradePage() {
             <Tabs.Trigger key={m} value={m} className="h-11 rounded-full text-sm font-semibold capitalize text-muted transition-colors hover:text-foreground data-[state=active]:bg-white/10 data-[state=active]:text-foreground">{m}</Tabs.Trigger>
           ))}
         </Tabs.List>
+        <Tabs.Content value={mode} className="outline-none">
 
         <label className="mt-4 block rounded-2xl bg-background border border-borderLine p-4 focus-within:border-accent/60 transition-colors">
           <div className="flex justify-between gap-3 text-xs text-muted">
@@ -110,6 +111,7 @@ export default function TradePage() {
           )}
         </div>
         {mode === "withdraw" && <p className="mt-3 text-xs text-muted text-center">Your {a.share} is burned now and the {symbol} is locked at today&apos;s price until you claim.</p>}
+        </Tabs.Content>
       </Tabs.Root>
 
       {connected && HAS_FAUCET && (

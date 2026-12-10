@@ -24,9 +24,9 @@ export default function PairPicker({ m, value, onChange }: { m: Market; value: O
   return (
     <Popover.Root open={open} onOpenChange={(v) => { setOpen(v); if (!v) setQ(""); }}>
       <Popover.Trigger asChild>
-        <button aria-label="Choose a pair" className="mt-2 w-full h-14 px-3 rounded-2xl bg-background border border-borderLine hover:border-white/20 data-[state=open]:border-accent/60 flex items-center gap-3 text-left transition-colors">
+        <button aria-haspopup="listbox" className="mt-2 w-full h-14 px-3 rounded-2xl bg-background border border-borderLine hover:border-white/20 data-[state=open]:border-accent/60 flex items-center gap-3 text-left transition-colors">
           <TokenLogo src={tok?.image} label={value.asset} kind={tok?.kind} size={30} />
-          <span className="min-w-0 flex-1">
+          <span id="pair-value" className="min-w-0 flex-1">
             <span className="block font-semibold leading-tight">{value.asset}</span>
             <span className="block text-xs text-muted truncate">{legs(value)}</span>
           </span>
