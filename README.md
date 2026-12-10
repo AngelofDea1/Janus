@@ -25,6 +25,12 @@ Solana now has perp order books that pay funding every hour, and deep spot pools
 | **Governance** | Admin, keeper, fees, caps, delay and insurance balances read live from the program, plus the path to mainnet. |
 | **Docs, Blog** | Methodology, program reference, keeper rules. |
 
+## Screenshots
+
+| Live market monitor | Pair detail | Landing |
+|---|---|---|
+| ![Analytics: every token on Solana perp DEXes with funding, open interest and venues](docs/screenshots/analytics.png) | ![Pair detail: both legs, full cost breakdown and every risk check](docs/screenshots/pair-detail.png) | ![Landing page, live from Solana devnet](docs/screenshots/landing.png) |
+
 ## How CoinGecko API is used
 
 CoinGecko data drives every number Janus shows and every trade the keeper makes. All calls run on the server (`janus-app/lib/server/coingecko.ts`); the key never reaches the browser.

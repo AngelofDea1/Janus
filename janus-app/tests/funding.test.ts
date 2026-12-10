@@ -1,5 +1,6 @@
 /** Run: npm test. Checks the funding maths that the UI and the keeper rely on. */
 import { test } from "node:test";
+import { accrualStart } from "../lib/accrual";
 import assert from "node:assert/strict";
 import { toQuotes, perpPerp, spotPerp, rankOpportunities, accruedPnl, hedgeRisk, cpmmImpactPct, projectPosition, DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, type CgDerivativeTicker, type SpotLeg } from "../lib/funding";
 
@@ -136,4 +137,32 @@ test("pairs the keeper can trade rank first", () => {
   const q = toQuotes([t("Pacifica", "SOL", 0.01), t("GMX Perpetuals V2 (Solana)", "ETH", 0.05, { symbol: "ETH/USD[WETH-USDC]" })], now);
   const ranked = rankOpportunities(spotPerp(q, { SOL: leg("SOL"), ETH: leg("ETH") }));
   assert.equal(ranked[0].asset, "SOL", "verified SOL above the higher but watch-only ETH");
+});
+
+test("a watch-only venue paying more does not hide the verified route", () => {
+  const q = toQuotes([
+    t("GMX Perpetuals V2 (Solana)", "NVDA", 0.01, { symbol: "NVDA/USD[USDC-USDC]" }),
+    t("Phoenix", "NVDA", 0.004), t("Pacifica", "NVDA", 0.001),
+  ], now);
+  const pp = perpPerp(q);
+  assert.equal(pp.length, 2, "best route overall plus the best verified route");
+  const ver = pp.find((o) => o.verified)!;
+  assert.deepEqual([ver.short.venue.key, ver.long!.venue.key], ["phoenix", "pacifica"]);
+  const sp = spotPerp(q, { NVDA: leg("NVDA") });
+  assert.deepEqual(sp.map((o) => o.short.venue.key), ["gmtrade", "phoenix"]);
+  assert.equal(rankOpportunities([...sp, ...pp]).find((o) => o.tradable)!.verified, true, "the keeper's route ranks first");
+});
+
+test("no duplicate route when the best pair is already on verified venues", () => {
+  const q = toQuotes([t("Phoenix", "SOL", 0.004), t("Pacifica", "SOL", 0.001)], now);
+  assert.equal(perpPerp(q).length, 1);
+  assert.equal(spotPerp(q, { SOL: leg("SOL") }).length, 1);
+});
+
+test("a deposit into an emptied vault is not paid for time before it arrived", () => {
+  const h = 1_000_000, dep = h + 3_600_000 * 40;
+  assert.equal(accrualStart(h, "V", [{ ts: dep, vault: "V", assets: 10_000, totalAssets: 10_000 }]), dep, "vault was empty: start at the deposit");
+  assert.equal(accrualStart(h, "V", [{ ts: dep, vault: "V", assets: 100, totalAssets: 10_100 }]), h, "vault already held capital: keep the last harvest");
+  assert.equal(accrualStart(h, "V", [{ ts: dep, vault: "W", assets: 10_000, totalAssets: 10_000 }]), h, "other vaults do not count");
+  assert.equal(accrualStart(h, "V", [{ ts: h - 1, vault: "V", assets: 10_000, totalAssets: 10_000 }]), h, "deposits before the last harvest do not count");
 });
