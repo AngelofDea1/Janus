@@ -3,11 +3,13 @@
  *
  * When the pair the keeper picks has a Pacifica leg, the keeper holds that leg as a real position on Pacifica
  * (testnet by default): a short when Pacifica pays the short side, a long when Pacifica is the cheap side of a
- * perp-perp pair. When the pick changes, it closes what no longer matches and opens the new leg. Orders are
+ * perp-perp pair. When the pick changes, it closes what no longer matches and opens the new leg. If the pick's
+ * Pacifica market has too little liquidity to fill the leg (common on testnet), it uses the next passing pair that
+ * does, and says so in `note`. Orders are
  * signed by an API agent key, so the server never holds the account's wallet key.
  */
 import type { Opportunity } from "../funding";
-import { loadPacifica, marketOrder, markets, PACIFICA_APP, PACIFICA_NETWORK, positions, prices, toLots, type PacificaPosition } from "./pacifica";
+import { depthUsd, loadPacifica, marketOrder, markets, PACIFICA_APP, PACIFICA_NETWORK, positions, prices, toLots, type PacificaMarket, type PacificaPosition } from "./pacifica";
 
 /**
  * Size of the Pacifica leg: the same deployed capital the harvest maths uses (deployRatio x vault TVL), capped so the
@@ -22,7 +24,7 @@ export interface HedgeState {
   network: string;
   app: string;
   account: string | null;
-  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number } | null;
+  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number; route?: string } | null;
   orders: { symbol: string; side: "bid" | "ask"; amount: string; reduceOnly: boolean; orderId?: number; error?: string }[];
   positions: (PacificaPosition & { mark?: number; usd?: number; upnl?: number })[];
   note?: string;
@@ -54,17 +56,32 @@ const withMark = (p: PacificaPosition, mark: number) => {
   return { ...p, mark, usd: amt * mark, upnl: sign * (mark - Number(p.entry_price)) * amt };
 };
 
-/** Bring the Pacifica account in line with the keeper's pick, sized to the vault's deployed capital. Never throws. */
-export async function syncHedge(pick: Pick<Opportunity, "short" | "long"> | null, dryRun: boolean, deployedUsd = 0): Promise<HedgeState> {
+type Candidate = Pick<Opportunity, "short" | "long"> & { route?: string };
+
+/**
+ * Bring the Pacifica account in line with the keeper's picks, sized to the vault's deployed capital. `picks` are the
+ * passing pairs in the keeper's order; the first whose Pacifica market can fill the leg is held. Never throws.
+ */
+export async function syncHedge(picks: Candidate[], dryRun: boolean, deployedUsd = 0): Promise<HedgeState> {
   const state = await hedgeStatus();
   const creds = loadPacifica();
   if (!creds || state.note) return state;
   try {
-    const leg = pick ? pacificaLeg(pick) : null;
     const [mkts, px] = await Promise.all([markets(), prices()]);
-    const market = leg ? mkts.find((m) => m.symbol === leg.symbol) : undefined;
-    if (leg && !market) state.note = `${leg.symbol} is not listed on Pacifica ${PACIFICA_NETWORK}; holding no leg`;
-    const target = leg && market ? { ...leg, usd: Math.max(Math.min(deployedUsd, HEDGE_MAX_USD), Number(market.min_order_size) * 1.1), deployedUsd } : null;
+    const usdFor = (m: PacificaMarket) => Math.max(Math.min(deployedUsd, HEDGE_MAX_USD), Number(m.min_order_size) * 1.1);
+    const skipped: string[] = [];
+    let target: HedgeState["target"] = null, market: PacificaMarket | undefined;
+    for (const c of picks) {
+      const leg = pacificaLeg(c);
+      if (!leg) continue;
+      const m = mkts.find((x) => x.symbol === leg.symbol);
+      if (!m) { skipped.push(`${leg.symbol} is not listed`); continue; }
+      const held = state.positions.some((p) => p.symbol === leg.symbol && p.side === leg.side);
+      const depth = await depthUsd(leg.symbol, leg.side).catch(() => 0);
+      if (!held && depth < usdFor(m)) { skipped.push(`${leg.symbol} has $${Math.round(depth).toLocaleString("en-US")} of depth`); continue; }
+      target = { ...leg, usd: usdFor(m), deployedUsd, route: c.route }; market = m; break;
+    }
+    if (skipped.length) state.note = `Skipped on Pacifica ${PACIFICA_NETWORK}: ${skipped.join("; ")}`;
     state.target = target;
 
     const act = async (symbol: string, side: "bid" | "ask", amount: string, reduceOnly: boolean) => {

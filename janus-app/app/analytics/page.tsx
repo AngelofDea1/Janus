@@ -284,14 +284,14 @@ function VaultSection() {
           {next?.pick ? <>Keeper&apos;s next trade: <span className="text-foreground font-medium">{next.pick.route}</span> at {pct(next.pick.netAprPct, 1)} net APR.</> : next?.notes?.[0] ?? "Keeper is idle."}
         </p>
       )}
-      {hedge?.enabled && <HedgeCard h={hedge} route={next?.pick?.route} />}
+      {hedge?.enabled && <HedgeCard h={hedge} route={hedge.target?.route ?? next?.pick?.route} />}
     </>
   );
 }
 
 interface HedgeView {
   enabled: boolean; network: string; app: string; account: string | null; note?: string;
-  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number } | null;
+  target: { symbol: string; side: "bid" | "ask"; usd: number; deployedUsd: number; route?: string } | null;
   positions: { symbol: string; side: "bid" | "ask"; amount: string; entry_price: string; funding: string; mark?: number; usd?: number; upnl?: number }[];
 }
 
@@ -308,6 +308,7 @@ function HedgeCard({ h, route }: { h: HedgeView; route?: string }) {
         </div>
         <a href={h.app} target="_blank" rel="noreferrer" className="h-10 px-4 rounded-full border border-borderLine text-xs font-semibold inline-flex items-center gap-1 hover:bg-white/5">Open Pacifica <ArrowUpRight className="w-3.5 h-3.5" /></a>
       </div>
+      {p && h.note && <p className="mt-2 text-xs text-muted">{h.note}</p>}
       {!p ? <p className="mt-3 text-sm text-muted">{h.note ?? "No open position. The keeper opens the pick's Pacifica leg on its next cycle."}</p> : (
         <dl className="mt-3 grid sm:grid-cols-2 gap-x-6 text-sm">
           <KV k="Position" v={`${p.side === "ask" ? "Short" : "Long"} ${p.amount} ${p.symbol}`} />

@@ -75,6 +75,14 @@ export interface PacificaPosition { symbol: string; side: "bid" | "ask"; amount:
 export const markets = () => get<PacificaMarket[]>("/info");
 export const prices = () => get<PacificaPrice[]>("/info/prices");
 export const positions = (account: string) => get<PacificaPosition[]>(`/positions?account=${encodeURIComponent(account)}`);
+export interface PacificaLevel { p: string; a: string; n: number }
+/** Order book: l[0] are bids, l[1] are asks. */
+export const book = (symbol: string) => get<{ s: string; l: [PacificaLevel[], PacificaLevel[]] }>(`/book?symbol=${encodeURIComponent(symbol)}`);
+/** USD a market order on `side` could fill right now: a buy ("bid") lifts the asks, a sell ("ask") hits the bids. */
+export async function depthUsd(symbol: string, side: "bid" | "ask") {
+  const b = await book(symbol);
+  return (b.l[side === "bid" ? 1 : 0] ?? []).reduce((s, x) => s + Number(x.p) * Number(x.a), 0);
+}
 export const accountInfo = (account: string) => get<Record<string, unknown>>(`/account?account=${encodeURIComponent(account)}`);
 
 /** Round a token amount down to the market's lot size, as a decimal string. */
