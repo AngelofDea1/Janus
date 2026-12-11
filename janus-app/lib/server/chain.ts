@@ -2,16 +2,37 @@ import { clusterApiUrl, Connection } from "@solana/web3.js";
 import { CLUSTER, PROGRAM_ID, ASSET_LIST, type AssetSymbol } from "../config";
 import { fetchConfig, fetchVault, parseEvents, vaultPda, type VaultEvent, type VaultState, type ConfigState } from "../vault";
 
+const PUBLIC_RPC = () => clusterApiUrl(CLUSTER);
+const primaryRpc = () => process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL || PUBLIC_RPC();
+
+/** Until this time, server reads skip the keyed RPC: it answered 429 (rate limit or plan quota used up). */
+let primaryDownUntil = 0;
+
+/**
+ * fetch for the server Connection: send to the keyed RPC, and if it answers 429, send the same request to the
+ * public devnet endpoint instead and keep using it for 10 minutes. Without this, a used-up RPC plan takes the vault,
+ * ledger and keeper offline even though devnet itself is fine.
+ */
+const fallbackFetch: typeof fetch = async (input, init) => {
+  const primary = primaryRpc(), pub = PUBLIC_RPC();
+  if (primary === pub || Date.now() < primaryDownUntil) return fetch(pub, init);
+  const res = await fetch(input, init);
+  if (res.status !== 429) return res;
+  primaryDownUntil = Date.now() + 10 * 60_000;
+  return fetch(pub, init);
+};
+
 /** Server RPC. SOLANA_RPC_URL can hold a private (keyed) endpoint that never reaches the browser. */
 export const serverConnection = () =>
-  new Connection(process.env.SOLANA_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL || clusterApiUrl(CLUSTER), {
+  new Connection(primaryRpc(), {
     commitment: "confirmed",
     // fail fast on 429 instead of stacking retries inside a serverless function
     disableRetryOnRateLimit: true,
+    fetch: fallbackFetch,
   });
 
 /** The public devnet endpoint rate-limits hard, so read less from it than from a keyed RPC. */
-const privateRpc = () => Boolean(process.env.SOLANA_RPC_URL || (process.env.NEXT_PUBLIC_RPC_URL && !process.env.NEXT_PUBLIC_RPC_URL.includes("api.devnet.solana.com")));
+const privateRpc = () => Date.now() >= primaryDownUntil && Boolean(process.env.SOLANA_RPC_URL || (process.env.NEXT_PUBLIC_RPC_URL && !process.env.NEXT_PUBLIC_RPC_URL.includes("api.devnet.solana.com")));
 
 const memo = new Map<string, { at: number; v: unknown }>();
 async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
