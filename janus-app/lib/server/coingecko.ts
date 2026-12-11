@@ -59,13 +59,6 @@ export async function getExchangeTickers(id: string): Promise<{ detail: CgExchan
   return { detail: d, tickers };
 }
 
-/** Every ticker CoinGecko tracks across the top exchanges (first 100 by default). Kept for reference only. */
-export const getDerivatives = () => cg<CgDerivativeTicker[]>("/derivatives", 60);
-
-export interface DerivExchange { id: string; name: string; image: string; url: string; open_interest_btc: number; number_of_perpetual_pairs: number; trade_volume_24h_btc: string }
-/** Derivatives exchanges with logos and size, for the venue list. */
-export const getDerivativeExchanges = () => cg<DerivExchange[]>("/derivatives/exchanges?per_page=250", 3600);
-
 export interface CoinMeta { id: string; symbol: string; name: string; image: string; current_price: number | null; price_change_percentage_24h: number | null; market_cap: number | null }
 /** Name, logo, price and 24h change for up to 250 coin ids. */
 export async function getCoinMeta(ids: string[]): Promise<Record<string, CoinMeta>> {

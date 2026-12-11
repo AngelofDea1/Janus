@@ -12,6 +12,7 @@ const ROADMAP = [
   { done: true, t: "Program deployed on Solana devnet" },
   { done: true, t: "Keeper limited to harvests; cannot move user funds" },
   { done: true, t: "Pause leaves withdrawals and claims working" },
+  { done: true, t: "Live hedge position on Pacifica testnet, read back on Analytics" },
   { done: false, t: "Admin moved to a Squads multisig with a 24h timelock" },
   { done: false, t: "Upgrade authority moved to the multisig" },
   { done: false, t: "External audit and public bug bounty before mainnet" },

@@ -1,6 +1,5 @@
 "use client";
 import React from "react";
-import * as Tabs from "@radix-ui/react-tabs";
 
 export function PageShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return <div className={`flex-1 w-full mx-auto px-4 sm:px-6 pt-28 sm:pt-32 pb-24 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>{children}</div>;
@@ -62,27 +61,6 @@ export function Empty({ title, body, action }: { title: string; body?: string; a
 export { btnPrimary, btnGhost } from "@/lib/ui";
 import { btnGhost } from "@/lib/ui";
 
-/** Segmented tabs: keyboard + screen-reader friendly via Radix. */
-export function Segmented({ value, onValueChange, items, children }: {
-  value: string; onValueChange: (v: string) => void; items: { value: string; label: string }[]; children: React.ReactNode;
-}) {
-  return (
-    <Tabs.Root value={value} onValueChange={onValueChange}>
-      <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 mb-6">
-        <Tabs.List className="mx-auto w-fit flex p-1 rounded-full bg-panel border border-borderLine">
-          {items.map((i) => (
-            <Tabs.Trigger key={i.value} value={i.value}
-              className="h-10 px-3 sm:px-5 rounded-full text-sm font-semibold whitespace-nowrap text-muted transition-colors hover:text-foreground data-[state=active]:bg-white/10 data-[state=active]:text-foreground">
-              {i.label}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-      </div>
-      {children}
-    </Tabs.Root>
-  );
-}
-export const TabPanel = Tabs.Content;
 
 export function ErrorState({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (

@@ -332,7 +332,7 @@ function Method({ m }: { m: Market }) {
     <details className="mt-12 rounded-3xl border border-borderLine bg-panel p-5 group">
       <summary className="cursor-pointer list-none flex items-center justify-between font-heading font-bold min-h-11">How these numbers are built <ChevronDown className="w-4 h-4 text-muted transition-transform group-open:rotate-180" /></summary>
       <div className="mt-3 space-y-3 text-sm text-muted leading-relaxed">
-        <p>Both legs live on Solana. The short leg is a perpetual on a Solana perp DEX. The long leg is the same token bought through Jupiter from Solana DEX pools, or a long perp on another Solana perp DEX.</p>
+        <p>Both legs live on Solana. The short leg is a perpetual on a Solana perp DEX. The long leg is the same token from Solana DEX pools (routed through Jupiter on mainnet, paper-traded on devnet), or a long perp on another Solana perp DEX.</p>
         <p>Funding comes from the CoinGecko derivatives feed as a percent per settlement. Each rate is divided by its venue&apos;s settlement interval to get percent per hour, then multiplied by 8,760 for APR.</p>
         <p>Costs are a full round trip: the taker fee to open and close each perp, its bid-ask spread, the pool fee on both swaps and a constant-product price impact estimate against the token&apos;s deepest Solana pools. Net APR spreads those costs over a {Math.round(m.assumptions.holdHours / 24)}-day hold.</p>
         <p>A pair is blocked if a perp leg has under {compactUsd(m.assumptions.minOpenInterest)} open interest, if costs take longer than the hold to earn back, or if spot impact is above 1%. Drift is excluded since its April 2026 exploit, and Jupiter Perps has no funding rate.</p>

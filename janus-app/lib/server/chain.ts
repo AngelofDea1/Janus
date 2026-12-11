@@ -118,5 +118,3 @@ function tvlHistory(events: VaultEvent[], liveTvl: number) {
   return Array.from({ length: 160 }, (_, i) => pts[Math.round(i * step)]);
 }
 
-export const assetForVault = (vault: string): AssetSymbol | null =>
-  ASSET_LIST.find((a) => vaultPda(a.mint).toBase58() === vault)?.symbol ?? null;

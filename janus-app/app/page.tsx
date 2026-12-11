@@ -15,7 +15,7 @@ import { explorerTx } from "@/lib/config";
 
 const STEPS = [
   { t: "Scan", d: "Every token on Solana perp DEXes, with funding, open interest and pool liquidity from CoinGecko." },
-  { t: "Hedge", d: "Short the Solana perp that pays, buy the same size on Solana DEXes. Price moves cancel out." },
+  { t: "Hedge", d: "Take the side of a Solana perp that funding pays and hold the opposite side at the same size. Price moves cancel out." },
   { t: "Settle", d: "Profit lands in the vault on Solana. Your jUSDC is worth more each time." },
 ];
 

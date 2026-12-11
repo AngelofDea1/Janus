@@ -4,7 +4,7 @@
 
 **Market-neutral funding yield on Solana, priced end to end with CoinGecko data.**
 
-Janus is a stablecoin vault. It shorts perpetuals on Solana perp DEXes where funding pays the short side, buys the same amount of the token on Solana DEXes, and books the funding into the vault. Price moves cancel out; the funding is the return. Every pair is priced net of every cost and risk-checked before the keeper touches it.
+Janus is a stablecoin vault. It takes the side of a perpetual that funding pays, on a Solana perp DEX, and holds the opposite exposure at the same size: either the token itself from Solana DEX pools, or a long perp on a second Solana perp DEX. Price moves cancel out; the funding is the return. Every pair is priced net of every cost and risk-checked before the keeper touches it.
 
 - **Live app:** https://janushq.xyz (Solana devnet)
 - **Program:** [`CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq`](https://solscan.io/account/CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq?cluster=devnet)
@@ -13,7 +13,7 @@ Janus is a stablecoin vault. It shorts perpetuals on Solana perp DEXes where fun
 ## Try it in two minutes (no install)
 
 1. Open [janushq.xyz/analytics](https://janushq.xyz/analytics). The monitor ranks every token on Solana perp DEXes by net APR after costs and refreshes every 30 seconds. Tap a row for both legs, the cost breakdown and every risk check.
-2. Scroll to the Vault section: the "Live perp leg on Pacifica testnet" card is the keeper's real position, next to the capital the vault says is deployed.
+2. Scroll to the Vault section: the "Live hedge on Pacifica testnet" card is the keeper's real position, read from Pacifica's API, next to the capital the vault says is deployed.
 3. Open [Ledger](https://janushq.xyz/ledger): every harvest names the pair it priced and links to its Solana transaction.
 4. To deposit: switch Phantom, Solflare or Backpack to devnet, get SOL at faucet.solana.com, open [Trade](https://janushq.xyz/app), claim test stablecoins, deposit, then request and claim a withdrawal (2-minute delay).
 
@@ -63,7 +63,7 @@ Every screen that shows CoinGecko data carries the attribution required by the C
 - **Wallets:** Phantom, Solflare, Backpack and any Wallet Standard wallet. Users sign deposits, withdrawal requests, claims and faucet claims.
 - **Keeper:** signs `harvest_yield` with a key that can do nothing else.
 - **Reads straight from the chain:** vault state, user positions (`getProgramAccounts` with memcmp filters), and a ledger decoded from Anchor events in transaction logs. No database.
-- **Both legs on Solana:** perps on Solana perp DEXes, spot from Solana DEX pools via Jupiter.
+- **Both legs on Solana:** perps on Solana perp DEXes; spot legs priced from Solana DEX pools (routed through Jupiter on mainnet, paper-traded on devnet).
 
 ## Are the numbers right?
 
@@ -91,7 +91,7 @@ cd janus-app
 cp .env.example .env.local      # add COINGECKO_API_KEY; an RPC URL is optional
 npm install
 npm run dev                     # http://localhost:3000
-npm run check                   # typecheck, lint, tests (22 tests: pricing maths, calculator, Pacifica signing)
+npm run check                   # typecheck, lint, 22 tests (pricing maths, calculator, Pacifica signing and order sizing)
 ```
 
 Keeper (needs the keeper keypair registered in the program config):
@@ -154,8 +154,8 @@ Janus existed before as a vault on Arc, and the `janus_vault` program was deploy
 - Solana spot-leg sizing from CoinGecko on-chain pools, xStock mapping for stock perps, hedge-risk analysis.
 - The keeper that trades only verified pairs and settles on-chain, with its scheduled workflow.
 - The rebuilt Solana frontend: one-page Analytics with a detail popup and position calculator, and Trade, Portfolio, Ledger and Governance reading and writing the chain directly.
-- The live perp leg: a Pacifica client with Ed25519 request signing and API agent keys, and a keeper step that holds the pick's Pacifica leg as a real testnet position sized to the vault's deployed capital.
-- Circle devnet USDC support for the USDC vault, the end-to-end smoke test, seeding and Pacifica check scripts, and CI.
+- The live perp leg: a Pacifica client with Ed25519 request signing and API agent keys, and a keeper step that holds a real testnet position sized to the vault's deployed capital. It uses the best passing pair whose Pacifica order book can fill the size, and says which pairs it skipped and why.
+- The end-to-end smoke test, seeding and Pacifica check scripts, program tests in CI, and optional support for Circle's devnet USDC (not switched on).
 
 Harvests from the first keeper (Dec 7 to 8, priced before the CoinGecko engine and still routed through Drift) stay on-chain and are folded away on the Ledger as "Keeper v1 history".
 

@@ -129,12 +129,6 @@ export function useLogos(ids: string[]) {
   return useJson<Record<string, { symbol: string; name: string; image: string }>>(ids.length ? `/api/logos?ids=${ids.join(",")}` : null, 0).data ?? {};
 }
 
-/** CoinGecko logos keyed by upper-case symbol, e.g. useSymbolLogos(["SOL", "USDC"]).SOL.image */
-export function useSymbolLogos(symbols: string[]) {
-  const key = [...new Set(symbols.map((s) => s.toUpperCase()).filter((s) => /^[A-Z0-9]{1,15}$/.test(s)))].sort().join(",");
-  return useJson<Record<string, { symbol: string; name: string; image: string }>>(key ? `/api/logos?symbols=${key}` : null, 0).data ?? {};
-}
-
 /** The traded asset named at the start of a harvest route, e.g. "SOL short Pacifica / long Orca spot" -> "SOL". */
 export const routeAsset = (route: string) => (route.match(/^([A-Za-z0-9]+)/)?.[1] ?? "").toUpperCase();
 
