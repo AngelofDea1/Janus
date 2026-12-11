@@ -20,11 +20,11 @@ const DESC =
   "Market-neutral funding rate arbitrage on Solana, priced with live CoinGecko data. Deposit USDC, earn the spread, withdraw through a timelocked queue.";
 
 export const metadata: Metadata = {
-  title: "Janus | Market-neutral yield on Solana",
+  title: "Janus | Earn the funding rate without betting on price",
   description: DESC,
   metadataBase: new URL("https://janushq.xyz"),
   openGraph: {
-    title: "Janus | Market-neutral yield on Solana",
+    title: "Janus | Earn the funding rate without betting on price",
     description: DESC,
     url: "https://janushq.xyz",
     siteName: "Janus",
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Janus | Market-neutral yield on Solana",
+    title: "Janus | Earn the funding rate without betting on price",
     description: DESC,
   },
   formatDetection: { telephone: false },

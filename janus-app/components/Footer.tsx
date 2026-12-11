@@ -24,7 +24,7 @@ export default function Footer() {
       <div className="max-w-5xl mx-auto px-6 pt-16 pb-8">
         <div className="grid gap-12 md:grid-cols-[1.2fr_2fr]">
           <div className="text-center md:text-left">
-            <p className="font-heading font-bold text-lg">Market-neutral yield on Solana.</p>
+            <p className="font-heading font-bold text-lg">Earn the funding rate without betting on price.</p>
             <p className="mt-2 text-sm text-muted leading-relaxed max-w-sm mx-auto md:mx-0">A stablecoin vault that earns funding on Solana perp DEXes, hedged with spot on Solana DEXes and priced with CoinGecko data.</p>
             <FooterStatus />
             <div className="mt-6 flex justify-center md:justify-start gap-2">

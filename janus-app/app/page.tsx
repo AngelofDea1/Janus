@@ -48,7 +48,7 @@ export default function Home() {
         <HeroPlanet />
         <div className="relative z-10 flex flex-col items-center max-w-4xl">
           <motion.h1 {...fade(0)} className="font-heading font-extrabold text-[clamp(2.6rem,7.5vw,5.5rem)] leading-[1.02] tracking-tight text-balance">
-            Market-neutral yield.<br />On Solana.
+            Earn the funding rate.<br />Without betting on price.
           </motion.h1>
           <motion.p {...fade(0.15)} className="mt-6 max-w-md text-base sm:text-lg text-muted leading-relaxed text-balance">
             Funding rate arbitrage on Solana perp DEXes, hedged with spot on Solana DEXes. Deposit USDC and let the spread do the work.
