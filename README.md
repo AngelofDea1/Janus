@@ -78,7 +78,7 @@ The pricing engine is `janus-app/lib/funding.ts`, pure functions with tests (`np
 
 ## Devnet: what is real and what is simulated
 
-- **Real:** CoinGecko market data, every Solana transaction, balance, share price, insurance cut and ledger entry. USDC is Circle's devnet USDC from faucet.circle.com (Tether has no devnet token, so USDT is the program's test mint).
+- **Real:** CoinGecko market data, every Solana transaction, balance, share price, insurance cut and ledger entry. USDC and USDT are the program's own devnet test mints, claimable in the app every 6 hours (Circle's devnet USDC is supported through `npm run vault:circle`).
 - **Real, on a testnet:** the perp leg. When the pick has a Pacifica leg, the keeper holds it as a real position on Pacifica testnet (`test-api.pacifica.fi`), placed with an API agent key that signs orders and never sees the wallet key. Analytics shows the live position. See `lib/server/hedge.ts` and `lib/server/pacifica.ts`.
 - **Simulated:** the spot leg, because Solana DEX pools have no devnet liquidity, and the PnL settled on-chain, which is priced from live mainnet CoinGecko data rather than testnet fills: the keeper computes what the best verified pair earned on 80% of vault assets since the last harvest, with costs spread over the hold, and settles that amount. Each harvest records the pair and its gross spread. When nothing passes, the keeper does nothing.
 

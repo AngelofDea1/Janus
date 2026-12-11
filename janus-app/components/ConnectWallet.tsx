@@ -58,9 +58,9 @@ export default function ConnectWallet({ className = "" }: { className?: string }
 
   const installed = wallets.filter((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
   const SUGGESTED = [
-    { name: "Phantom", url: "https://phantom.com/download" },
-    { name: "Solflare", url: "https://solflare.com/download" },
-    { name: "Backpack", url: "https://backpack.app/downloads" },
+    { name: "Phantom", url: "https://phantom.com/download", icon: "/wallets/phantom.svg" },
+    { name: "Solflare", url: "https://solflare.com/download", icon: "/wallets/solflare.svg" },
+    { name: "Backpack", url: "https://backpack.app/downloads", icon: "/wallets/backpack.svg" },
   ].filter((s) => !installed.some((w) => w.adapter.name === s.name));
 
   return (
@@ -89,7 +89,7 @@ export default function ConnectWallet({ className = "" }: { className?: string }
               {SUGGESTED.map((s) => (
                 <a key={s.name} href={s.url} target="_blank" rel="noreferrer"
                   className="w-full flex items-center gap-3 p-3 rounded-2xl border border-borderLine hover:bg-white/[0.04] transition-colors">
-                  <span className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-sm font-semibold">{s.name[0]}</span>
+                  <span className="w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center"><img src={s.icon} alt="" className="w-6 h-6" /></span>
                   <span className="font-semibold flex-1">{s.name}</span>
                   <span className="text-xs text-muted">Install</span>
                 </a>

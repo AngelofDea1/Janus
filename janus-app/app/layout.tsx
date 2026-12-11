@@ -17,7 +17,7 @@ export const viewport: Viewport = {
 };
 
 const DESC =
-  "Market-neutral funding rate arbitrage on Solana, priced with live CoinGecko data. Deposit USDC, earn the spread, withdraw through a timelocked queue.";
+  "Market-neutral funding rate arbitrage on Solana, priced with live CoinGecko data. Deposit USDC or USDT, earn the spread, withdraw through a timelocked queue.";
 
 export const metadata: Metadata = {
   title: "Janus | Earn the funding rate without betting on price",

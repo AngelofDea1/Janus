@@ -30,7 +30,7 @@ export const POSTS: Post[] = [
       { h: "Step 1: Set up your wallet" },
       { ol: ["Install Phantom, Solflare or Backpack.", "Switch it to devnet (in Phantom: Settings, Developer settings, Testnet mode).", "Get devnet SOL for fees from faucet.solana.com."] },
       { h: "Step 2: Claim test USDC" },
-      { p: "Open Trade and connect. For USDC, press Get USDC: Circle's faucet sends 20 devnet USDC every 2 hours (pick Solana Devnet and paste your address). For USDT, press Claim and the vault program mints 10,000 test USDT, once every 6 hours." },
+      { p: "Open Trade and connect. Pick USDC or USDT, then press Claim: the vault program mints 10,000 test tokens, once every 6 hours for each." },
       { h: "Step 3: Deposit" },
       { p: "Enter an amount, press Deposit and approve. You receive jUSDC at the current price. The toast links to the transaction on Solscan." },
       { h: "Step 4: Watch it earn" },

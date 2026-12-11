@@ -51,7 +51,7 @@ export default function Home() {
             <span className="sm:whitespace-nowrap">Earn the funding rate.</span><br /><span className="sm:whitespace-nowrap">Without betting on price.</span>
           </motion.h1>
           <motion.p {...fade(0.15)} className="mt-6 max-w-md text-base sm:text-lg text-muted leading-relaxed text-balance">
-            Funding rate arbitrage on Solana perp DEXes, hedged with spot on Solana DEXes. Deposit USDC and let the spread do the work.
+            Funding rate arbitrage on Solana perp DEXes, hedged with spot on Solana DEXes. Deposit USDC or USDT and let the spread do the work.
           </motion.p>
           <motion.div {...fade(0.3)} className="mt-9 flex flex-col sm:flex-row items-center gap-3">
             <Link href="/app" className="group h-12 px-7 rounded-full bg-accent hover:bg-accentHover text-white font-semibold inline-flex items-center gap-2 transition-colors">
