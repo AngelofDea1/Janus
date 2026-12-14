@@ -1,0 +1,16 @@
+{
+  "name": "Janus USDT Vault Share",
+  "symbol": "jUSDT",
+  "description": "Your share of the Janus USDT vault. Its price rises as the vault earns the funding rate. Solana devnet.",
+  "image": "https://www.janushq.xyz/tokens/jusdt.png",
+  "external_url": "https://www.janushq.xyz",
+  "properties": {
+    "files": [
+      {
+        "uri": "https://www.janushq.xyz/tokens/jusdt.png",
+        "type": "image/png"
+      }
+    ],
+    "category": "image"
+  }
+}

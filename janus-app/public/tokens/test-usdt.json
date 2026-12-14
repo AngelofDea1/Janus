@@ -1,0 +1,16 @@
+{
+  "name": "Test USDT (Janus devnet)",
+  "symbol": "USDT",
+  "description": "Test USDT for trying Janus on Solana devnet. It has no value. Claim it free from the Janus faucet.",
+  "image": "https://www.janushq.xyz/tokens/test-usdt.png",
+  "external_url": "https://www.janushq.xyz",
+  "properties": {
+    "files": [
+      {
+        "uri": "https://www.janushq.xyz/tokens/test-usdt.png",
+        "type": "image/png"
+      }
+    ],
+    "category": "image"
+  }
+}

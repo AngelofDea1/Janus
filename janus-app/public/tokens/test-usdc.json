@@ -1,0 +1,16 @@
+{
+  "name": "Test USDC (Janus devnet)",
+  "symbol": "USDC",
+  "description": "Test USDC for trying Janus on Solana devnet. It has no value. Claim it free from the Janus faucet.",
+  "image": "https://www.janushq.xyz/tokens/test-usdc.png",
+  "external_url": "https://www.janushq.xyz",
+  "properties": {
+    "files": [
+      {
+        "uri": "https://www.janushq.xyz/tokens/test-usdc.png",
+        "type": "image/png"
+      }
+    ],
+    "category": "image"
+  }
+}

@@ -9,6 +9,7 @@
 
 use anchor_lang::prelude::*;
 use anchor_spl::associated_token::AssociatedToken;
+use anchor_spl::metadata::{create_metadata_accounts_v3, mpl_token_metadata::types::DataV2, CreateMetadataAccountsV3, Metadata};
 use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
 
 declare_id!("CgTXDuvfZCacfQYeMrawpSpbUDJ8wmrJerUneEXLyMLq");
@@ -52,6 +53,48 @@ pub mod janus_vault {
     pub fn create_test_mint(ctx: Context<CreateTestMint>, symbol: String, _decimals: u8) -> Result<()> {
         require!(!symbol.is_empty() && symbol.len() <= 10, JanusError::BadSymbol);
         emit!(TestMintCreated { mint: ctx.accounts.mint.key(), symbol });
+        Ok(())
+    }
+
+    /// Admin: give a program-controlled mint (a test stablecoin or a vault share token) its
+    /// Metaplex name, symbol and logo, so wallets can show it. The PDA that controls the mint
+    /// signs: the config PDA for test mints, the vault PDA for share mints.
+    pub fn set_token_metadata(ctx: Context<SetTokenMetadata>, name: String, symbol: String, uri: String) -> Result<()> {
+        let mint_auth = ctx.accounts.mint.mint_authority;
+        let config_key = ctx.accounts.config.key();
+        let config_bump = [ctx.accounts.config.bump];
+        let (asset_key, vault_bump);
+        let seeds: Vec<&[u8]> = if mint_auth == anchor_lang::solana_program::program_option::COption::Some(config_key) {
+            require_keys_eq!(ctx.accounts.authority.key(), config_key, JanusError::BadMintAuthority);
+            vec![CONFIG_SEED, &config_bump]
+        } else {
+            let vault = ctx.accounts.vault.as_ref().ok_or(JanusError::BadMintAuthority)?;
+            require!(mint_auth == anchor_lang::solana_program::program_option::COption::Some(vault.key()), JanusError::BadMintAuthority);
+            require_keys_eq!(ctx.accounts.authority.key(), vault.key(), JanusError::BadMintAuthority);
+            asset_key = vault.asset_mint;
+            vault_bump = [vault.bump];
+            vec![VAULT_SEED, asset_key.as_ref(), &vault_bump]
+        };
+        let signer: &[&[&[u8]]] = &[&seeds];
+        create_metadata_accounts_v3(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_metadata_program.to_account_info(),
+                CreateMetadataAccountsV3 {
+                    metadata: ctx.accounts.metadata.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    mint_authority: ctx.accounts.authority.to_account_info(),
+                    payer: ctx.accounts.admin.to_account_info(),
+                    update_authority: ctx.accounts.authority.to_account_info(),
+                    system_program: ctx.accounts.system_program.to_account_info(),
+                    rent: ctx.accounts.rent.to_account_info(),
+                },
+                signer,
+            ),
+            DataV2 { name, symbol, uri, seller_fee_basis_points: 0, creators: None, collection: None, uses: None },
+            true,
+            true,
+            None,
+        )?;
         Ok(())
     }
 
@@ -707,6 +750,25 @@ pub struct HarvestYield<'info> {
 }
 
 #[derive(Accounts)]
+pub struct SetTokenMetadata<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ JanusError::NotAdmin)]
+    pub config: Account<'info, Config>,
+    #[account(seeds = [VAULT_SEED, vault.asset_mint.as_ref()], bump = vault.bump)]
+    pub vault: Option<Account<'info, Vault>>,
+    pub mint: Account<'info, Mint>,
+    /// CHECK: must be the PDA that is the mint authority (config or vault); checked in the handler.
+    pub authority: UncheckedAccount<'info>,
+    /// CHECK: the Metaplex metadata PDA for this mint; the token metadata program checks the derivation.
+    #[account(mut)]
+    pub metadata: UncheckedAccount<'info>,
+    pub token_metadata_program: Program<'info, Metadata>,
+    pub system_program: Program<'info, System>,
+    pub rent: Sysvar<'info, Rent>,
+}
+
+#[derive(Accounts)]
 pub struct AdminOnly<'info> {
     pub admin: Signer<'info>,
     #[account(mut, seeds = [CONFIG_SEED], bump = config.bump, has_one = admin @ JanusError::NotAdmin)]
@@ -775,4 +837,6 @@ pub enum JanusError {
     BadParam,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Mint is not controlled by this program's config or vault")]
+    BadMintAuthority,
 }
