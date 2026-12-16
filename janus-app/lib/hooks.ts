@@ -12,7 +12,7 @@ import type { serialiseMarket } from "./server/market";
 export type Market = ReturnType<typeof serialiseMarket>;
 
 /** Poll a JSON endpoint. Keeps the last good value on errors; exposes the error so views can say so. */
-export function useJson<T>(url: string | null, ms = 30_000) {
+export function useJson<T>(url: string | null, ms = 60_000) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,19 +34,23 @@ export function useJson<T>(url: string | null, ms = 30_000) {
     };
     setLoading(true);
     load();
-    const i = ms ? setInterval(load, ms) : undefined;
-    return () => { live = false; if (i) clearInterval(i); };
+    // poll only while the tab is visible, and catch up as soon as it is shown again
+    const poll = () => { if (!document.hidden) load(); };
+    const i = ms ? setInterval(poll, ms) : undefined;
+    const onShow = () => { if (ms && !document.hidden) load(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { live = false; if (i) clearInterval(i); document.removeEventListener("visibilitychange", onShow); };
   }, [url, ms, tick]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { data, error, loading, reload };
 }
 
-export const useProtocol = () => useJson<ProtocolState>("/api/vault", 20_000);
+export const useProtocol = () => useJson<ProtocolState>("/api/vault", 60_000);
 export const useMarket = (notional?: number, hold?: number) =>
   useJson<Market>(`/api/market${notional || hold ? `?${new URLSearchParams({ ...(notional ? { notional: String(notional) } : {}), ...(hold ? { hold: String(hold) } : {}) })}` : ""}`, 30_000);
 export const useLedger = (q: { kind?: string; user?: string } = {}) => {
   const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString();
-  return useJson<{ events: LedgerRow[] }>(`/api/ledger${p ? `?${p}` : ""}`, 20_000);
+  return useJson<{ events: LedgerRow[] }>(`/api/ledger${p ? `?${p}` : ""}`, 60_000);
 };
 
 /** A ledger event with the vault's symbol, the asset it concerns and that asset's CoinGecko logo. */
@@ -81,7 +85,7 @@ export function useUserVault(symbol: AssetSymbol) {
   useEffect(() => {
     setData(null);
     load();
-    const i = setInterval(load, 20_000);
+    const i = setInterval(() => { if (!document.hidden) load(); }, 60_000);
     return () => clearInterval(i);
   }, [load]);
   return { data, error, reload: load };

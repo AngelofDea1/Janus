@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       return { ...e, symbol, asset: e.kind === "YieldHarvested" ? routeAsset(e.route) || symbol : symbol };
     });
     const logos = await getCoinMetaBySymbols([...new Set(rows.map((r) => r.asset).filter(Boolean))]).catch(() => ({} as Record<string, { image: string }>));
-    return json({ events: rows.map((r) => ({ ...r, image: logos[r.asset]?.image ?? null })) }, user ? 5 : 20);
+    return json({ events: rows.map((r) => ({ ...r, image: logos[r.asset]?.image ?? null })) }, user ? 15 : 60);
   } catch (e) {
     return fail(e);
   }

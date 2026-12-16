@@ -259,7 +259,7 @@ const KV = ({ k, v }: { k: string; v: string }) => (
 function VaultSection() {
   const p = useProtocol();
   const [sym, setSym] = useState<"USDC" | "USDT">("USDC");
-  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[]; hedge?: HedgeView } }>("/api/keeper/status", 60_000);
+  const keeper = useJson<{ keeper: string; sol: number; next: { pick?: { route: string; netAprPct: number } | null; notes?: string[]; hedge?: HedgeView } }>("/api/keeper/status", 300_000);
   const hedge = keeper.data?.next.hedge;
   const v = p.data?.vaults.find((x) => x.symbol === sym);
   const next = keeper.data?.next;

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 /** Live vault state read from the Solana program, plus APY and TVL history derived from its events. */
 export async function GET() {
   try {
-    return json(await getProtocolState(), 15);
+    return json(await getProtocolState(), 60);
   } catch (e) {
     return fail(e);
   }

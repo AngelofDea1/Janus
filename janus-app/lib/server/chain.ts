@@ -50,29 +50,73 @@ async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Pr
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Program events from the most recent transactions, newest first. Returns what it could read if the RPC throttles. */
-export function getEvents(limit = 200): Promise<VaultEvent[]> {
+/**
+ * Transactions never change once confirmed, so each one is read once and kept. A refresh asks only for
+ * signatures newer than the newest one already read, so it costs one call plus one per new transaction
+ * instead of re-reading the last few hundred every time (that used up the RPC plan's credits in under a day).
+ */
+const STORE_MAX = 300;
+interface StoredTx { signature: string; events: VaultEvent[] }
+let store: StoredTx[] = []; // newest first
+let storeAt = 0;
+let refreshing: Promise<StoredTx[]> | null = null;
+let reachedStart = false; // the program has no older transactions than the oldest one kept
+
+async function readTxs(conn: Connection, sigs: { signature: string; blockTime?: number | null }[], fast: boolean) {
+  const out: StoredTx[] = [];
+  const width = fast ? 8 : 2;
+  let failed = 0;
+  for (let i = 0; i < sigs.length; i += width) {
+    const chunk = sigs.slice(i, i + width);
+    const txs = await Promise.all(chunk.map((s) =>
+      conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => { failed++; return null; })));
+    txs.forEach((tx, k) => {
+      if (!tx) { failed++; return; }
+      out.push({ signature: chunk[k].signature, events: tx.meta?.logMessages ? parseEvents(tx.meta.logMessages, chunk[k].signature, tx.blockTime ?? chunk[k].blockTime ?? null) : [] });
+    });
+    if (failed > 4) break;
+    if (!fast) await sleep(150);
+  }
+  return { out, complete: failed === 0 && out.length === sigs.length };
+}
+
+async function refreshStore(): Promise<StoredTx[]> {
   const fast = privateRpc();
-  const want = fast ? limit : Math.min(limit, 60);
-  return cached(`events:${want}`, fast ? 20_000 : 60_000, async () => {
-    const conn = serverConnection();
-    const sigs = (await conn.getSignaturesForAddress(PROGRAM_ID, { limit: want })).filter((s) => !s.err);
-    const events: VaultEvent[] = [];
-    const width = fast ? 8 : 2;
-    let throttled = 0;
-    for (let i = 0; i < sigs.length; i += width) {
-      const chunk = sigs.slice(i, i + width);
-      const txs = await Promise.all(chunk.map((s) =>
-        conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => { throttled++; return null; })));
-      txs.forEach((tx, k) => {
-        if (tx?.meta?.logMessages) events.push(...parseEvents(tx.meta.logMessages, chunk[k].signature, tx.blockTime ?? chunk[k].blockTime ?? null));
-      });
-      if (throttled > 4) break;
-      if (!fast) await sleep(150);
+  const conn = serverConnection();
+  const newest = store[0]?.signature;
+  const want = fast ? STORE_MAX : 60;
+  const sigs = (await conn.getSignaturesForAddress(PROGRAM_ID, newest ? { limit: want, until: newest } : { limit: want })).filter((s) => !s.err);
+  if (!sigs.length) { if (!newest) reachedStart = true; return store; }
+  const { out, complete } = await readTxs(conn, sigs, fast);
+  // Only keep a batch that read in full: `until` skips anything older than the newest kept signature,
+  // so a gap left by a throttled read would never be filled in.
+  const gap = newest && sigs.length >= want; // more new transactions than one page: start over from this page
+  const merged = gap ? out : [...out, ...store];
+  if (complete) {
+    store = merged.slice(0, STORE_MAX);
+    // After a start on the public endpoint (60 at most), fill the rest of the window with older transactions.
+    const oldest = store[store.length - 1]?.signature;
+    if (fast && oldest && !reachedStart && store.length < STORE_MAX) {
+      const ask = STORE_MAX - store.length;
+      const older = (await conn.getSignaturesForAddress(PROGRAM_ID, { limit: ask, before: oldest })).filter((s) => !s.err);
+      const back = await readTxs(conn, older, fast);
+      if (back.complete) { store = [...store, ...back.out]; if (older.length < ask) reachedStart = true; }
     }
-    if (!events.length && throttled) throw new Error("The Solana RPC is rate limiting. Try again in a moment.");
-    return events.sort((a, b) => b.ts - a.ts);
-  });
+    return store;
+  }
+  if (!store.length && !out.length) throw new Error("The Solana RPC is rate limiting. Try again in a moment.");
+  return merged.slice(0, STORE_MAX);
+}
+
+/** Program events from the most recent transactions, newest first. */
+export async function getEvents(limit = 200): Promise<VaultEvent[]> {
+  let txs = store;
+  if (Date.now() - storeAt > 20_000 || !store.length) {
+    refreshing ??= refreshStore().finally(() => { refreshing = null; });
+    try { txs = await refreshing; storeAt = Date.now(); }
+    catch (e) { if (!store.length) throw e; }
+  }
+  return txs.slice(0, limit).flatMap((t) => t.events).sort((a, b) => b.ts - a.ts);
 }
 
 export interface VaultSummary extends VaultState {
@@ -85,7 +129,7 @@ export interface VaultSummary extends VaultState {
 export interface ProtocolState { config: ConfigState; vaults: VaultSummary[]; tvl: number; totalYield: number; insurance: number; harvests: number; updatedAt: number }
 
 export function getProtocolState(): Promise<ProtocolState> {
-  return cached("protocol", 15_000, async () => {
+  return cached("protocol", 60_000, async () => {
     const conn = serverConnection();
     const [config, events, ...vaults] = await Promise.all([
       fetchConfig(conn),
