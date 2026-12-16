@@ -5,8 +5,15 @@ export type Cluster = "devnet" | "mainnet-beta";
 
 export const CLUSTER: Cluster = (process.env.NEXT_PUBLIC_SOLANA_CLUSTER as Cluster) || "devnet";
 
-/** Browser RPC. Use a Helius / Triton URL in production; the public endpoint rate-limits. */
-export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL || clusterApiUrl(CLUSTER);
+/** The public endpoint for this cluster. Scripts use SOLANA_RPC_URL when it is set. */
+export const RPC_URL = clusterApiUrl(CLUSTER);
+
+/**
+ * The browser sends RPC calls to Janus's own /api/rpc, which forwards them with the keyed RPC held on the server
+ * (SOLANA_RPC_URL), so the key never ships in the page. Subscriptions (confirmations) use the public websocket.
+ */
+export const BROWSER_RPC_PATH = "/api/rpc";
+export const BROWSER_WS_URL = clusterApiUrl(CLUSTER).replace(/^http/, "ws");
 
 export const PROGRAM_ID = new PublicKey(process.env.NEXT_PUBLIC_JANUS_PROGRAM_ID || idl.address);
 

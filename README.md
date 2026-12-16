@@ -129,7 +129,7 @@ SEED_KEYPAIR=~/.config/solana/id.json npm run seed:devnet -- 5000
 ## Deploy
 
 1. Import the repo on Vercel with root directory `janus-app`.
-2. Set `COINGECKO_API_KEY`, `COINGECKO_API_PLAN`, `NEXT_PUBLIC_RPC_URL`, `SOLANA_RPC_URL`, `KEEPER_SECRET_KEY` and `CRON_SECRET` (see `.env.example`).
+2. Set `COINGECKO_API_KEY`, `COINGECKO_API_PLAN`, `SOLANA_RPC_URL`, `KEEPER_SECRET_KEY` and `CRON_SECRET` (see `.env.example`).
 3. Add repository secrets `JANUS_URL` and `CRON_SECRET` so `.github/workflows/keeper.yml` runs a keeper cycle every 30 minutes.
 
 ## API

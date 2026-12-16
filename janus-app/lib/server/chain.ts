@@ -22,6 +22,10 @@ const fallbackFetch: typeof fetch = async (input, init) => {
   return fetch(pub, init);
 };
 
+/** Forward one JSON-RPC body (already checked by the caller) to the keyed RPC, with the same 429 fallback. */
+export const forwardRpc = (body: string) =>
+  fallbackFetch(primaryRpc(), { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(25_000) });
+
 /** Server RPC. SOLANA_RPC_URL can hold a private (keyed) endpoint that never reaches the browser. */
 export const serverConnection = () =>
   new Connection(primaryRpc(), {
