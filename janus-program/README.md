@@ -21,7 +21,7 @@ Anchor program behind Janus. Deployed on Solana devnet at [`CgTXDuvfZCacfQYeMraw
 | `deposit(amount)` | anyone | mints shares at `total_assets / supply` |
 | `request_withdrawal(shares)` | holder | burns shares, fixes the amount, starts the delay |
 | `complete_withdrawal()` | requester | pays out after the delay, even when paused |
-| `harvest_yield(amount, spread_bps, route)` | keeper or admin | insurance cut to the insurance account, the rest to the vault |
+| `harvest_yield(amount, spread_bps, route)` | keeper or admin | capped at 50% APR on vault assets since the last harvest (at most 7 days); insurance cut to the insurance account, the rest to the vault |
 | `faucet()` | anyone, devnet | 10,000 test tokens every 6 hours |
 | `set_paused`, `set_keeper`, `set_insurance_fee`, `update_vault`, `transfer_admin` | admin | settings |
 | `initialize_config`, `create_test_mint`, `initialize_vault`, `admin_mint` | admin | setup |
@@ -30,7 +30,7 @@ Events: `Deposited`, `WithdrawalRequested`, `WithdrawalCompleted`, `YieldHarvest
 
 ## Build and test
 
-Requires Rust and the Solana CLI (Agave 2.3) with SBF platform tools v1.52; Anchor 0.32.1 for `anchor build`/`deploy`. CI runs exactly this on every push (`.github/workflows/ci.yml`, job `program`): 16 end-to-end checks covering deposits, share price, keeper-only harvests, the insurance cut, timelocked withdrawals, ownership checks, pause and the vault cap.
+Requires Rust and the Solana CLI (Agave 2.3) with SBF platform tools v1.52; Anchor 0.32.1 for `anchor build`/`deploy`. CI runs exactly this on every push (`.github/workflows/ci.yml`, job `program`): 18 end-to-end checks covering deposits, share price, keeper-only harvests, the harvest cap, the insurance cut, timelocked withdrawals, ownership checks, pause and the vault cap.
 
 ```bash
 cargo-build-sbf --tools-version v1.52 --manifest-path programs/janus-vault/Cargo.toml --sbf-out-dir target/deploy   # or: anchor build

@@ -1674,6 +1674,16 @@ export type JanusVault = {
       "code": 6013,
       "name": "mathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6014,
+      "name": "badMintAuthority",
+      "msg": "Mint is not controlled by this program's config or vault"
+    },
+    {
+      "code": 6015,
+      "name": "harvestTooLarge",
+      "msg": "Harvest above the on-chain cap: 50% APR on vault assets since the last harvest, at most 7 days"
     }
   ],
   "types": [

@@ -94,19 +94,26 @@ async function main() {
   assert.equal((await getAccount(connection, aliceShares)).amount, 1_000_000_000n);
   console.log("✓ deposit 1000 → 1000 jUSDC");
 
-  // 6. keeper harvest: fund keeper via admin_mint, harvest 100 → 95 to vault, 5 to insurance
+  // 6. keeper harvest: fund keeper via admin_mint. The on-chain cap allows at most 50% APR on 1000 USDC
+  //    over the 7-day window (about 9.59 USDC), so 100 is rejected and 5 goes through: 4.75 to vault, 0.25 to insurance
   const keeperUsdc = await createAssociatedTokenAccountIdempotent(connection, keeper, mints.USDC, keeper.publicKey);
   await pa.methods.adminMint(new BN(500e6)).accounts({ admin: admin.publicKey, mint: mints.USDC, destination: keeperUsdc }).rpc();
   const pk = programFor(keeper);
+  const harvestAccounts = { keeper: keeper.publicKey, vault: vaults.USDC, vaultTokens: vUsdc.vaultTokens, insuranceTokens: vUsdc.insuranceTokens, keeperAsset: keeperUsdc };
+  await expectError(pk.methods.harvestYield(new BN(100e6), 42, "too big").accounts(harvestAccounts).rpc(), "HarvestTooLarge");
+  console.log("✓ harvest above the on-chain cap rejected");
   await pk.methods
-    .harvestYield(new BN(100e6), 42, "SOL short Pacifica / long Orca spot")
+    .harvestYield(new BN(5e6), 42, "SOL short Pacifica / long Orca spot")
     .accounts({ keeper: keeper.publicKey, vault: vaults.USDC, vaultTokens: vUsdc.vaultTokens, insuranceTokens: vUsdc.insuranceTokens, keeperAsset: keeperUsdc })
     .rpc();
   let v = await pa.account.vault.fetch(vaults.USDC);
-  assert.equal(v.totalAssets.toString(), String(1095e6));
-  assert.equal(v.totalInsurance.toString(), String(5e6));
-  assert.equal((await getAccount(connection, vUsdc.insuranceTokens)).amount, 5_000_000n);
-  console.log("✓ harvest: vault 1095, insurance 5");
+  assert.equal(v.totalAssets.toString(), String(1004.75e6));
+  assert.equal(v.totalInsurance.toString(), String(0.25e6));
+  assert.equal((await getAccount(connection, vUsdc.insuranceTokens)).amount, 250_000n);
+  console.log("✓ harvest: vault 1004.75, insurance 0.25");
+  // straight after a harvest almost no time has passed, so even 1 USDC is over the cap
+  await expectError(pk.methods.harvestYield(new BN(1e6), 42, "again").accounts(harvestAccounts).rpc(), "HarvestTooLarge");
+  console.log("✓ back-to-back harvest capped");
 
   // non-keeper cannot harvest
   await expectError(
@@ -123,14 +130,14 @@ async function main() {
   await pbob.methods.faucet().accounts({ user: bob.publicKey, mint: mints.USDC }).rpc();
   const bobUsdc = getAssociatedTokenAddressSync(mints.USDC, bob.publicKey);
   await pbob.methods
-    .deposit(new BN(1095e6))
+    .deposit(new BN(1004.75e6))
     .accounts({ user: bob.publicKey, assetMint: mints.USDC, shareMint: vUsdc.shareMint, vaultTokens: vUsdc.vaultTokens, userAsset: bobUsdc })
     .rpc();
   const bobShares = getAssociatedTokenAddressSync(vUsdc.shareMint, bob.publicKey);
   assert.equal((await getAccount(connection, bobShares)).amount, 1_000_000_000n);
-  console.log("✓ bob 1095 USDC → 1000 jUSDC (share price 1.095)");
+  console.log("✓ bob 1004.75 USDC → 1000 jUSDC (share price 1.00475)");
 
-  // 8. alice requests withdrawal of all shares → 1095 USDC
+  // 8. alice requests withdrawal of all shares → 1004.75 USDC
   v = await pa.account.vault.fetch(vaults.USDC);
   const reqId = v.nextRequestId;
   const [reqPda] = PublicKey.findProgramAddressSync([enc("withdrawal"), vaults.USDC.toBuffer(), u64le(reqId)], pid);
@@ -139,8 +146,8 @@ async function main() {
     .accounts({ user: alice.publicKey, vault: vaults.USDC, shareMint: vUsdc.shareMint, userShares: aliceShares })
     .rpc();
   const req = await pa.account.withdrawalRequest.fetch(reqPda);
-  assert.equal(req.assets.toString(), String(1095e6));
-  console.log("✓ withdrawal requested, 1095 queued");
+  assert.equal(req.assets.toString(), String(1004.75e6));
+  console.log("✓ withdrawal requested, 1004.75 queued");
 
   const completeIx = () =>
     palice.methods
@@ -161,9 +168,9 @@ async function main() {
   const before = (await getAccount(connection, aliceUsdc)).amount;
   await completeIx();
   const after = (await getAccount(connection, aliceUsdc)).amount;
-  assert.equal(after - before, 1_095_000_000n);
+  assert.equal(after - before, 1_004_750_000n);
   await expectError(completeIx(), "AlreadyCompleted");
-  console.log("✓ withdrawal completed: +1095 USDC, double-claim rejected");
+  console.log("✓ withdrawal completed: +1004.75 USDC, double-claim rejected");
 
   // 9. pause blocks deposits
   await pa.methods.setPaused(true).accounts({ admin: admin.publicKey }).rpc();

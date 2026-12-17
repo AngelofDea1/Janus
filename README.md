@@ -59,7 +59,7 @@ Every screen that shows CoinGecko data carries the attribution required by the C
 
 ## How Solana is used
 
-- **Anchor program** (`janus-program/`, 16 end-to-end tests on a local validator in CI): stablecoin vaults with PDA-owned share mints, vault and insurance token accounts; deposits, timelocked withdrawals, keeper-only harvests with an on-chain insurance cut, and a devnet faucet. See [`janus-program/README.md`](janus-program/README.md).
+- **Anchor program** (`janus-program/`, 18 end-to-end tests on a local validator in CI): stablecoin vaults with PDA-owned share mints, vault and insurance token accounts; deposits, timelocked withdrawals, keeper-only harvests with an on-chain insurance cut and an on-chain harvest cap, and a devnet faucet. See [`janus-program/README.md`](janus-program/README.md).
 - **Wallets:** Phantom, Solflare, Backpack and any Wallet Standard wallet. Users sign deposits, withdrawal requests, claims and faucet claims.
 - **Keeper:** signs `harvest_yield` with a key that can do nothing else.
 - **Reads straight from the chain:** vault state, user positions (`getProgramAccounts` with memcmp filters), and a ledger decoded from Anchor events in transaction logs. No database.
@@ -91,7 +91,7 @@ cd janus-app
 cp .env.example .env.local      # add COINGECKO_API_KEY; an RPC URL is optional
 npm install
 npm run dev                     # http://localhost:3000
-npm run check                   # typecheck, lint, 22 tests (pricing maths, calculator, Pacifica signing and order sizing)
+npm run check                   # typecheck, lint, 23 tests (pricing maths, calculator, harvest cap, Pacifica signing and order sizing)
 ```
 
 Keeper (needs the keeper keypair registered in the program config):
@@ -163,6 +163,7 @@ Harvests from the first keeper (Dec 7 to 8, priced before the CoinGecko engine a
 
 - **Devnet only.** Test stablecoins have no value. The program is unaudited.
 - **The spot leg is paper-traded.** Solana DEX pools have no devnet liquidity to fill against.
+- **Harvests are capped, but still trusted.** Since December 17 the program rejects any harvest above 50% APR on the vault's assets for the time since the last harvest, counting at most 7 days. That limits what a faulty or compromised keeper can pay, but the keeper still decides the amount within that cap.
 - **Harvests are priced, not realised.** Each harvest settles what the pair earned at live mainnet rates on 80% of TVL. The Pacifica testnet position proves execution, but testnet prices and funding differ from mainnet, so its PnL is shown beside the vault rather than paid into it.
 - **Two venues are verified.** Pacifica and Phoenix intervals and fees are confirmed. GMTrade and BULK are shown as watch only, and Drift (exploited April 2026) and Jupiter Perps (no funding rate) are excluded.
 - **Seeded TVL.** The devnet vaults were seeded by the team's own wallets so the keeper has capital to price against.

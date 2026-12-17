@@ -24,6 +24,11 @@ pub const TEST_MINT_SEED: &[u8] = b"test_mint";
 pub const CLAIM_SEED: &[u8] = b"claim";
 
 pub const MAX_INSURANCE_BPS: u16 = 2_000; // hard ceiling 20%
+/// A single harvest can pay at most this annual rate on the vault's assets, for the time since the last harvest.
+pub const MAX_HARVEST_APR_BPS: u64 = 5_000; // 50% APR
+/// The time a harvest can cover is capped, so a long pause (or the first harvest) cannot unlock a large payment.
+pub const MAX_HARVEST_WINDOW_SECS: i64 = 7 * 24 * 3600;
+pub const SECONDS_PER_YEAR: u64 = 365 * 24 * 3600;
 pub const FAUCET_WHOLE_TOKENS: u64 = 10_000;
 pub const FAUCET_COOLDOWN_SECS: i64 = 6 * 60 * 60;
 
@@ -343,6 +348,12 @@ pub mod janus_vault {
         require!(amount > 0, JanusError::ZeroAmount);
         require!(route.len() <= 64, JanusError::BadParam);
 
+        // On-chain cap: the keeper cannot pay more than MAX_HARVEST_APR_BPS on the vault's assets
+        // for the time since the last harvest (at most MAX_HARVEST_WINDOW_SECS).
+        let now = Clock::get()?.unix_timestamp;
+        let cap = harvest_cap(ctx.accounts.vault.total_assets, now.saturating_sub(ctx.accounts.vault.last_harvest))?;
+        require!(amount <= cap, JanusError::HarvestTooLarge);
+
         let fee = mul_div(amount, config.insurance_fee_bps as u64, 10_000)?;
         let to_vault = amount.checked_sub(fee).ok_or(JanusError::MathOverflow)?;
 
@@ -373,7 +384,6 @@ pub mod janus_vault {
             )?;
         }
 
-        let now = Clock::get()?.unix_timestamp;
         let vault = &mut ctx.accounts.vault;
         vault.total_assets = vault.total_assets.checked_add(to_vault).ok_or(JanusError::MathOverflow)?;
         vault.total_yield = vault.total_yield.checked_add(amount).ok_or(JanusError::MathOverflow)?;
@@ -440,6 +450,17 @@ pub mod janus_vault {
         emit!(AdminAction { action: "VaultUpdated".into(), actor: ctx.accounts.admin.key(), value: vault.vault_cap });
         Ok(())
     }
+}
+
+/// Largest harvest allowed for a vault holding `total_assets` after `elapsed` seconds.
+fn harvest_cap(total_assets: u64, elapsed: i64) -> Result<u64> {
+    let secs = elapsed.clamp(0, MAX_HARVEST_WINDOW_SECS) as u128;
+    let r = (total_assets as u128)
+        .checked_mul(MAX_HARVEST_APR_BPS as u128)
+        .and_then(|x| x.checked_mul(secs))
+        .ok_or(JanusError::MathOverflow)?
+        / (10_000u128 * SECONDS_PER_YEAR as u128);
+    u64::try_from(r).map_err(|_| error!(JanusError::MathOverflow))
 }
 
 fn mul_div(a: u64, b: u64, c: u64) -> Result<u64> {
@@ -839,4 +860,6 @@ pub enum JanusError {
     MathOverflow,
     #[msg("Mint is not controlled by this program's config or vault")]
     BadMintAuthority,
+    #[msg("Harvest above the on-chain cap: 50% APR on vault assets since the last harvest, at most 7 days")]
+    HarvestTooLarge,
 }

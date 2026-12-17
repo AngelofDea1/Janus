@@ -22,7 +22,7 @@ import { claimPda, configPda, fetchConfig, fetchVault, getProgram, insurancePda,
 import { serverConnection } from "./chain";
 import { getMarket } from "./market";
 import { getEvents } from "./chain";
-import { accrualStart, type DepositEvent } from "../accrual";
+import { accrualStart, onchainHarvestCap, type DepositEvent } from "../accrual";
 import { syncHedge, type HedgeState } from "./hedge";
 
 export const KEEPER_RULES = {
@@ -107,7 +107,8 @@ export async function tick({ dryRun = false }: { dryRun?: boolean } = {}): Promi
       if (since < KEEPER_RULES.minHoursBetween) { res.actions.push({ asset: a.symbol, status: "skipped", reason: "Harvested recently" }); continue; }
       const hours = Math.min(since, KEEPER_RULES.maxHoursPerHarvest);
       const pnl = accruedPnl(pick, v.tvl * KEEPER_RULES.deployRatio, hours, market.assumptions);
-      const amount = Math.min(pnl, v.tvl * KEEPER_RULES.maxHarvestShare);
+      // stay just under the program's own cap, so a high-rate pick is trimmed instead of rejected on-chain
+      const amount = Math.min(pnl, v.tvl * KEEPER_RULES.maxHarvestShare, onchainHarvestCap(v.tvl, v.lastHarvest) * 0.99);
       const base = new BN(Math.floor(amount * 10 ** v.decimals).toString());
       if (base.lten(0)) { res.actions.push({ asset: a.symbol, status: "skipped", reason: "Accrued PnL is not positive", hours }); continue; }
       if (dryRun || !keeper) { res.actions.push({ asset: a.symbol, status: "would-harvest", amount, hours }); continue; }

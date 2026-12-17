@@ -1,6 +1,6 @@
 /** Run: npm test. Checks the funding maths that the UI and the keeper rely on. */
 import { test } from "node:test";
-import { accrualStart } from "../lib/accrual";
+import { accrualStart, onchainHarvestCap } from "../lib/accrual";
 import assert from "node:assert/strict";
 import { toQuotes, perpPerp, spotPerp, rankOpportunities, accruedPnl, hedgeRisk, cpmmImpactPct, projectPosition, DEFAULT_ASSUMPTIONS, HOURS_PER_YEAR, type CgDerivativeTicker, type SpotLeg } from "../lib/funding";
 
@@ -165,4 +165,13 @@ test("a deposit into an emptied vault is not paid for time before it arrived", (
   assert.equal(accrualStart(h, "V", [{ ts: dep, vault: "V", assets: 100, totalAssets: 10_100 }]), h, "vault already held capital: keep the last harvest");
   assert.equal(accrualStart(h, "V", [{ ts: dep, vault: "W", assets: 10_000, totalAssets: 10_000 }]), h, "other vaults do not count");
   assert.equal(accrualStart(h, "V", [{ ts: h - 1, vault: "V", assets: 10_000, totalAssets: 10_000 }]), h, "deposits before the last harvest do not count");
+});
+
+test("the keeper's harvest cap matches the program's", () => {
+  const h = 1_000_000_000;
+  // 1000 USDC, first harvest: the window is capped at 7 days, so 1000 * 50% * 168 / 8760 = 9.589
+  assert.ok(Math.abs(onchainHarvestCap(1000, 0, h) - 9.589) < 0.001);
+  // 30 minutes after the last harvest on 81,595 USDC: about 2.33
+  assert.ok(Math.abs(onchainHarvestCap(81_595, h - 1_800_000, h) - 2.3286) < 0.001);
+  assert.equal(onchainHarvestCap(1000, h + 5, h), 0, "a clock behind the last harvest allows nothing");
 });

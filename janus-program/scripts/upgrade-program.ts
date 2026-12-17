@@ -44,7 +44,7 @@ async function main() {
 
   // 1. extend the program account if the new build is bigger
   if (so.length > have) {
-    const extra = so.length - have + 4096;
+    const extra = Math.max(so.length - have + 4096, 10240); // the loader refuses extensions under 10,240 bytes
     const plain = new TransactionInstruction({ programId: LOADER, data: Buffer.concat([u32(6), u32(extra)]), keys: [
       { pubkey: programData, isSigner: false, isWritable: true }, { pubkey: PROGRAM, isSigner: false, isWritable: true },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false }, { pubkey: auth.publicKey, isSigner: true, isWritable: true }] });
