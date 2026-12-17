@@ -3,6 +3,470 @@ export interface Post { slug: string; title: string; date: string; excerpt: stri
 
 export const POSTS: Post[] = [
   {
+    "slug": "what-it-takes-to-price-a-funding-trade-on-solana",
+    "title": "What it takes to price a funding trade on Solana",
+    "date": "December 18, 2026",
+    "excerpt": "A screener shows you 8.76%. A cost model shows you the ten days it takes to earn it back. How Janus prices a funding trade.",
+    "cover": "/blog/funding-trade/break-even.jpg",
+    "blocks": [
+      {
+        "p": "By Biafgi ([@heisastax](https://x.com/heisastax)), founder of Janus."
+      },
+      {
+        "p": "A funding screener can tell you a trade pays 8.76% a year. What it won't tell you is that, at that rate, the trade needs almost ten days just to recover the cost of entering and exiting it."
+      },
+      {
+        "p": "That gap is what Janus is built around."
+      },
+      {
+        "p": "I'm Biafgi, and I'm building Janus, a vault designed to earn funding rates on Solana. The original idea was straightforward: find differences in funding rates across markets, take the other side of those differences and collect the payments."
+      },
+      {
+        "p": "But finding a high funding rate and building a system that can actually capture it profitably are two very different problems."
+      },
+      {
+        "p": "This article is about the engineering behind that difference: how Janus evaluates a trade, where its market data comes from, how the system has evolved, what broke along the way and what the current version still can't prove."
+      },
+      {
+        "h": "What the first version got wrong"
+      },
+      {
+        "p": "Janus started on Arc as an ERC-4626 vault with a Node.js keeper handling the strategy."
+      },
+      {
+        "p": "Every 60 seconds, the keeper pulled funding rates from Binance, Bybit, KuCoin, MEXC and Hyperliquid. The basic idea was to find two markets where one side paid a higher funding rate than the other, then open positions to capture the difference."
+      },
+      {
+        "p": "If one venue paid 0.05% more than another, the system wanted to take that trade. It projected annual returns by multiplying the rate difference by three payments per day and 365 days."
+      },
+      {
+        "p": "The problem was that the calculation looked much better on paper than it did in a real trade."
+      },
+      {
+        "p": "Three things were missing:"
+      },
+      {
+        "ul": [
+          "**Trading costs.** Fees, spreads and slippage weren't included, so the projected return didn't account for what it cost to enter and exit the positions.",
+          "**Different funding schedules.** The system assumed most exchanges paid funding every eight hours, with Hyperliquid as an exception. Funding intervals vary, so comparing the raw rates without normalising them produced misleading results.",
+          "**Too much infrastructure for the wrong question.** Five scrapers and a subgraph were pulling data, but none of that plumbing answered the most important question: after all the costs, is this trade actually worth taking?"
+        ]
+      },
+      {
+        "p": "I had built a system that could find funding differences. I hadn't built one that could properly price the trade."
+      },
+      {
+        "h": "Funding rates, and what a trade really costs"
+      },
+      {
+        "p": "A perpetual future, usually called a perp, is a contract that lets traders take long or short positions without an expiry date."
+      },
+      {
+        "p": "Because a perp can trade above or below the underlying asset's spot price, exchanges use funding payments to help keep the two prices aligned. At scheduled intervals, one side pays the other. When funding is positive, longs generally pay shorts. When it's negative, shorts pay longs."
+      },
+      {
+        "p": "The strategy Janus is designed around is to hold the underlying token while shorting a perp of roughly the same size. The spot position gains or loses value as the token moves, while the short perp moves in the opposite direction. Ideally, most of the directional exposure cancels out, leaving the funding payments as the main source of return."
+      },
+      {
+        "p": "But it isn't a perfect hedge. The spot and perp prices can move apart, the short can be liquidated if it becomes under-collateralised, and funding can change direction while the position is open."
+      },
+      {
+        "p": "There's also the cost of putting the trade on."
+      },
+      {
+        "p": "Take a $10,000 position using a Pacifica funding rate of 0.001% per hour. At that rate, the short receives $0.10 every hour, or approximately $876 over a year if the rate remains unchanged."
+      },
+      {
+        "p": "Now account for the cost of entering and exiting:"
+      },
+      {
+        "head": [
+          "Cost or return",
+          "$10,000 position"
+        ],
+        "right": [
+          1
+        ],
+        "table": [
+          [
+            "Funding at 0.001% per hour",
+            "$0.10/hour, about $876/year"
+          ],
+          [
+            "Perp fees, opening and closing at 0.04% each",
+            "$8"
+          ],
+          [
+            "Spot pool fees, buying and selling at 0.05% each",
+            "$10"
+          ],
+          [
+            "Perp bid-ask spread, 0.05% across the round trip",
+            "$5"
+          ],
+          [
+            "**Total estimated cost**",
+            "**$23**"
+          ],
+          [
+            "**Break-even time at the stated funding rate**",
+            "**230 hours, almost 10 days**"
+          ]
+        ]
+      },
+      {
+        "p": "The spread is the difference between the best available buy and sell prices on the order book. A trade crosses that spread when entering and again when exiting, so the 0.05% figure here represents the estimated round-trip spread cost."
+      },
+      {
+        "p": "The pool fee is separate because the spot hedge is executed through a DEX pool rather than the perp order book. This example also excludes price impact, which Janus estimates separately when evaluating the spot hedge."
+      },
+      {
+        "p": "These are example costs based on the stated fee and spread assumptions, not fixed costs for every market or trade. Actual costs depend on the venue, liquidity, position size and execution."
+      },
+      {
+        "p": "The important part is what happens when you put the numbers together."
+      },
+      {
+        "p": "At $0.10 per hour, it takes 230 hours to recover $23 in costs. That's almost ten days before the trade starts generating a net return."
+      },
+      {
+        "p": "If funding drops or reverses before then, the trade may never reach break-even."
+      },
+      {
+        "p": "A screener can show you the 8.76%. It takes a proper cost model to show you the ten days."
+      },
+      {
+        "img": "/blog/funding-trade/break-even.jpg",
+        "alt": "A $10,000 position earning $0.10 an hour against $23 of costs, breaking even at about day 9.6",
+        "w": 1800,
+        "h2": 1012,
+        "caption": "$23 of costs at $0.10 an hour: about 230 hours before the trade earns anything."
+      },
+      {
+        "h": "The data layer"
+      },
+      {
+        "p": "When I rebuilt Janus on Solana in December, I made one decision early: no centralised exchanges."
+      },
+      {
+        "p": "The new version would focus on perp exchanges operating on Solana, such as Pacifica and Phoenix, with spot liquidity coming from Solana DEXes. That meant both sides of the strategy could live on the same chain."
+      },
+      {
+        "p": "The next problem was market data."
+      },
+      {
+        "p": "Instead of maintaining five separate scrapers, I moved the data layer to the CoinGecko API. It gave Janus a more consistent way to access the markets and pools it needed to evaluate."
+      },
+      {
+        "p": "The API is used for three main things:"
+      },
+      {
+        "ul": [
+          "**Perpetual markets:** funding rates, open interest, spreads, basis and trading volume for the live markets CoinGecko tracks on each supported exchange.",
+          "**Spot pools:** the top pools for each token across the Solana DEXes CoinGecko indexes, including liquidity, fee tiers and hourly prices.",
+          "**Token information:** names, logos, prices and Solana mint addresses."
+        ]
+      },
+      {
+        "p": "CoinGecko is the data provider, not the execution layer. It doesn't place trades or guarantee that a quoted price or liquidity level will still be available when the keeper acts."
+      },
+      {
+        "p": "Its job is to give Janus the information needed to decide which trades are worth considering."
+      },
+      {
+        "p": "Moving from five scrapers to one provider also meant dealing with fewer data formats and fewer separate systems that could break. More importantly, it made a broader market scan possible."
+      },
+      {
+        "p": "Rather than checking a handful of hardcoded pairs, Janus scans the Solana perp markets available through its supported data sources, matches each market to its deepest eligible USDC or USDT spot pool, and estimates the cost of entering and exiting the hedge."
+      },
+      {
+        "p": "That gives the keeper a much larger set of potential trades to evaluate."
+      },
+      {
+        "img": "/blog/funding-trade/market-monitor.jpg",
+        "alt": "The Janus market monitor listing Solana perp markets with funding, open interest and net return after costs",
+        "w": 1800,
+        "h2": 1584,
+        "caption": "The market monitor on janushq.xyz, priced from CoinGecko data."
+      },
+      {
+        "p": "The rest of the stack is relatively straightforward:"
+      },
+      {
+        "head": [
+          "Component",
+          "What it does"
+        ],
+        "table": [
+          [
+            "CoinGecko API",
+            "Market, pool and token data"
+          ],
+          [
+            "Anchor program",
+            "Vaults, receipt tokens, two-minute withdrawals, harvests and insurance cut"
+          ],
+          [
+            "Pacifica testnet",
+            "Perp positions, placed using a trade-only key"
+          ],
+          [
+            "Next.js on Vercel",
+            "Application and API, with sensitive keys kept server-side"
+          ],
+          [
+            "Wallet Standard",
+            "Wallet connections for Phantom, Solflare and Backpack"
+          ],
+          [
+            "Metaplex",
+            "Token names and logos displayed in wallets"
+          ]
+        ]
+      },
+      {
+        "p": "Choosing what not to support was just as important."
+      },
+      {
+        "p": "**Drift** is excluded following the April 1, 2026 incident in which attackers took control of administrative powers and drained approximately $280 million. **Jupiter Perps** is also excluded from the funding strategy because its main markets use a borrow-fee model rather than the funding-payment model Janus is designed to capture."
+      },
+      {
+        "p": "**GMTrade and BULK** remain watch-only until I can verify their funding intervals and fee structures properly. A market showing an attractive rate isn't enough reason to include it in the strategy."
+      },
+      {
+        "h": "Turning a rate into a decision"
+      },
+      {
+        "p": "Once the data is available, Janus needs to turn it into a number the keeper can actually use."
+      },
+      {
+        "p": "The first step is normalising funding rates. Exchanges don't necessarily settle funding on the same schedule, so comparing their raw rates directly can produce the wrong result."
+      },
+      {
+        "p": "The calculation converts each rate into an hourly figure before estimating what the position could earn over a planned holding period."
+      },
+      {
+        "p": "Here's the core calculation:"
+      },
+      {
+        "code": "const grossHourlyPct = ratePct / venue.intervalH;\nconst netPeriodPct   = grossHourlyPct * holdHours - costPct;\nconst netAprPct      = (netPeriodPct / holdHours) * 8760;\nconst breakevenHours = costPct / grossHourlyPct;"
+      },
+      {
+        "p": "Every value in this calculation is expressed as a percentage of the position size, not as a dollar amount."
+      },
+      {
+        "p": "`ratePct` is the funding rate per payment. For example, `0.001` represents 0.001%, not 0.1%. `intervalH` is the number of hours between funding payments, based on the exchange's documented schedule."
+      },
+      {
+        "p": "Dividing the funding rate by the interval gives us an hourly rate. That makes it possible to compare markets with different payment schedules using the same time unit."
+      },
+      {
+        "p": "The keeper then applies a series of checks before considering a trade:"
+      },
+      {
+        "ul": [
+          "The perp market must have at least $100,000 in open interest.",
+          "The estimated holding period must be long enough to recover the trading costs within the planned 14-day hold.",
+          "The spot hedge must not move the pool price by more than 1% based on the estimated trade size.",
+          "If an exchange doesn't report its spread, Janus assumes 0.05% rather than treating the missing value as zero."
+        ]
+      },
+      {
+        "p": "A trade has to pass every check and still offer at least 2% annualised return after estimated costs before the keeper will consider executing it."
+      },
+      {
+        "p": "The goal isn't to find the highest funding rate on the screen. It's to find a rate that remains attractive after the system accounts for the cost and practical constraints of taking the position."
+      },
+      {
+        "img": "/blog/funding-trade/position-calculator.jpg",
+        "alt": "The Janus position calculator showing gross funding, every cost and the net return for a pair",
+        "w": 1800,
+        "h2": 891,
+        "caption": "The position calculator: every fee and spread, before anything trades."
+      },
+      {
+        "h": "What broke"
+      },
+      {
+        "p": "The first Solana keeper went live on December 7. Most of the next ten days were spent fixing things I hadn't accounted for."
+      },
+      {
+        "p": "Some of the problems were straightforward bugs. Others exposed assumptions that could have led the system to take trades it shouldn't."
+      },
+      {
+        "p": "**The funding interval bug nearly came back.** I'd already learned on Arc that treating every exchange as if it paid funding every eight hours was wrong. During the Solana rebuild, I nearly repeated the mistake. I had to make hourly normalisation a core part of the calculation rather than an assumption buried in the strategy."
+      },
+      {
+        "p": "**The same token had different symbols across exchanges.** Market data isn't always consistent. One exchange might use a different symbol format from another for the same underlying asset. Without normalisation, matching perp markets to spot pools becomes unreliable."
+      },
+      {
+        "p": "**Some of the best rates had almost no depth.** On December 14, XRP on Phoenix showed an annualised funding rate of 113.9%, but the market had only $27,900 in open interest. That number looked attractive until I considered whether the market could support a meaningful position. It was one of the reasons I introduced the $100,000 open-interest threshold."
+      },
+      {
+        "p": "**Unverified venues sometimes showed better rates.** There were cases where unsupported or unverified venues displayed more attractive rates than the markets Janus trusted. Instead of letting those figures influence execution, Janus now prices the best route it trusts and displays the other opportunities separately."
+      },
+      {
+        "p": "**New deposits could receive credit for time before they arrived.** I found a problem with how earnings were calculated when a vault was emptied and later refilled. The next harvest could include time from before the new deposit existed, effectively crediting the new funds for a period when they weren't in the vault. Earnings now restart when a deposit is made into an empty vault. I also added a test to cover that case."
+      },
+      {
+        "p": "**RPC limits made historical reconstruction expensive.** Janus reads transaction history from onchain events, but rebuilding that history can involve a lot of RPC requests. Reading each transaction only once, reducing unnecessary polling and adding a fallback endpoint helped make the process more reliable."
+      },
+      {
+        "p": "**Devnet changed its program formats.** Program upgrades started failing because the deployment process no longer matched the newer format. I had to rebuild for the updated format and write an upload script that sends the program in chunks and retries anything that doesn't arrive successfully."
+      },
+      {
+        "p": "None of these fixes makes for an exciting feature announcement, but they matter. A strategy is only as reliable as the assumptions and infrastructure underneath it."
+      },
+      {
+        "h": "No database, and a program that checks the keeper"
+      },
+      {
+        "p": "Janus doesn't use a traditional database."
+      },
+      {
+        "p": "Vault balances are read from token accounts, pending withdrawals come from program accounts, and the history of deposits, withdrawals and harvests comes from events written by the program."
+      },
+      {
+        "p": "That means the application doesn't need to maintain a separate copy of financial state that could drift away from what's actually onchain. Anyone can inspect the underlying accounts and events to check the numbers."
+      },
+      {
+        "img": "/blog/funding-trade/ledger.jpg",
+        "alt": "The Janus ledger listing deposits, withdrawals and harvests read from program events on Solana devnet",
+        "w": 1800,
+        "h2": 1375,
+        "caption": "The ledger, read straight from program events."
+      },
+      {
+        "p": "There was still one important trust problem."
+      },
+      {
+        "p": "The keeper calculates how much each harvest should pay. Until December 17, the Anchor program only checked that the keeper had signed the transaction, the vault wasn't paused and the amount was greater than zero."
+      },
+      {
+        "p": "In other words, the server could calculate a harvest amount and the program would accept it without checking whether that amount was reasonable relative to the vault's assets."
+      },
+      {
+        "p": "I'd run into a similar design problem while building [OpenHouse](https://openhouse-ten.vercel.app), a provably fair casino on Solana. There, the program verifies the result reported by the server instead of simply trusting it."
+      },
+      {
+        "p": "I wanted to apply the same principle to Janus: the server can do the work, but the program should enforce limits on what the server is allowed to claim."
+      },
+      {
+        "p": "As of December 17, the program rejects any harvest that exceeds a 50% annualised rate against the vault's onchain assets over the time since the previous harvest, counting at most seven days."
+      },
+      {
+        "p": "An empty vault cannot receive a harvest, and every successful harvest resets the clock. That prevents the keeper from stacking multiple periods together to claim an excessive payment."
+      },
+      {
+        "p": "This is an important improvement, but it's worth being precise about what it does and doesn't guarantee."
+      },
+      {
+        "p": "The cap limits how much the keeper can credit to the vault. It does not independently verify that the strategy earned that amount. It also doesn't protect the vault from trading losses, liquidations, bad execution or an exchange becoming unavailable."
+      },
+      {
+        "p": "It's a constraint on what the keeper can do, not proof that the keeper's calculations are correct."
+      },
+      {
+        "h": "Where it stands"
+      },
+      {
+        "p": "As of December 17, the Janus Solana devnet system had the following activity:"
+      },
+      {
+        "head": [
+          "Metric",
+          "Devnet result"
+        ],
+        "right": [
+          1
+        ],
+        "table": [
+          [
+            "Tokens scanned",
+            "174"
+          ],
+          [
+            "Perp markets priced",
+            "300"
+          ],
+          [
+            "Open interest tracked",
+            "About $244M"
+          ],
+          [
+            "Solana DEXes scanned",
+            "40"
+          ],
+          [
+            "Harvests recorded onchain",
+            "788"
+          ],
+          [
+            "jUSDC value",
+            "About 1.0016, from 1.0000"
+          ]
+        ]
+      },
+      {
+        "p": "These numbers show that the data pipeline, vault and transaction flow are working together. But they need some context."
+      },
+      {
+        "p": "The market data is real, and the transactions are recorded onchain. The perp leg is a real position on Pacifica testnet, funded separately from the vault deposits."
+      },
+      {
+        "p": "The spot leg is currently simulated because the devnet pools don't have the liquidity needed to execute the hedge. As a result, the keeper estimates what the strategy would have earned and pays that estimate in test tokens."
+      },
+      {
+        "p": "So while the system has processed hundreds of harvests, those harvests should not be mistaken for realised trading profits."
+      },
+      {
+        "p": "The current version demonstrates that the components can work together. It doesn't demonstrate that Janus can consistently make money."
+      },
+      {
+        "p": "Before putting real capital behind the strategy, there are several things I still need to complete:"
+      },
+      {
+        "ul": [
+          "Both the spot and perp legs must execute live.",
+          "Yield calculations must use actual fills and funding payments rather than estimates.",
+          "Positions need continuous monitoring, including protection against liquidation and unexpected changes in funding.",
+          "The vault needs a cash buffer to support withdrawals.",
+          "The program and overall system need an independent audit."
+        ]
+      },
+      {
+        "p": "The first live test should be one route: SOL spot against a SOL perp, using a small amount of real capital."
+      },
+      {
+        "p": "I'd rather prove that one trade works from entry to exit than expand the strategy before the execution model is ready."
+      },
+      {
+        "h": "If you're building something similar"
+      },
+      {
+        "p": "There are a few lessons from this process that I would carry into another project."
+      },
+      {
+        "ol": [
+          "**Convert every funding rate to an hourly rate before comparing markets.** Different exchanges use different payment schedules, and comparing raw rates can make one market look more attractive than it really is.",
+          "**Estimate the spread even when the exchange doesn't report one.** Missing data shouldn't be treated as zero cost. A conservative assumption is better than pretending execution is free.",
+          "**Use open interest as a filter, not just the funding rate.** An attractive rate doesn't mean there's enough liquidity or market depth to support the position you want to take.",
+          "**Avoid storing information that the chain can already provide.** Reading balances and transaction history from onchain accounts and events removes another layer of state that can become inconsistent.",
+          "**Put limits on what your keeper can claim, onchain.** You may still need an offchain service to calculate and execute a strategy, but the program shouldn't blindly accept whatever that service reports."
+        ]
+      },
+      {
+        "p": "I'm still working through the hardest part of Janus: proving that the strategy can capture funding after real execution costs, across both sides of the hedge."
+      },
+      {
+        "p": "One trade that provably made money will be worth more than any APR I could put on a landing page."
+      },
+      {
+        "note": "Market data provided by CoinGecko. Janus is currently on devnet, has not been audited and is not financial advice. Sources: [Drift incident](https://www.theblock.co/post/396361) · [Jupiter Perps fees](https://docs.jup.ag/user-docs/trade/perps/fees) · [Pacifica funding rates](https://pacifica.gitbook.io/docs/trading-on-pacifica/funding-rates)"
+      }
+    ]
+  },
+  {
     slug: "a-one-hour-rate-is-not-an-eight-hour-rate",
     title: "A 1-hour rate is not an 8-hour rate",
     date: "December 2026",

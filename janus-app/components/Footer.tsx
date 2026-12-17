@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import Wordmark from "./Wordmark";
 import FooterStatus from "./FooterStatus";
 import CoinGeckoCredit from "./CoinGeckoCredit";
@@ -11,59 +12,82 @@ const ICONS: Record<string, string> = {
   GitHub: "M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.4-.5-1.6.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.9 1.1.9 2.3v3.3c0 .3.1.7.8.6A12 12 0 0 0 12 .3",
 };
 
-const COLUMNS: { title: string; links: { name: string; href: string; external?: boolean }[] }[] = [
+type FooterLink = { name: string; href: string; external?: boolean };
+const COLUMNS: { title: string; links: FooterLink[] }[] = [
   { title: "Product", links: [{ name: "Trade", href: "/app" }, { name: "Portfolio", href: "/portfolio" }, { name: "Analytics", href: "/analytics" }, { name: "Ledger", href: "/ledger" }] },
   { title: "Protocol", links: [{ name: "Docs", href: "/docs" }, { name: "Governance", href: "/governance" }, { name: "Blog", href: "/blog" }, { name: "Source code", href: SITE.github, external: true }] },
   { title: "Legal", links: [{ name: "Terms", href: "/terms" }, { name: "Privacy", href: "/privacy" }, { name: "Risks", href: "/docs/overview#risks" }] },
 ];
+const SOCIALS = [["X", SITE.x], ["Discord", SITE.discord], ["GitHub", SITE.github]] as const;
 
-/** Big-wordmark footer: about and live status, link columns, socials, then the wordmark and the legal line. */
+function FooterAnchor({ link, className }: { link: FooterLink; className: string }) {
+  return link.external
+    ? <a href={link.href} target="_blank" rel="noreferrer" className={className}>{link.name}</a>
+    : <Link href={link.href} className={className}>{link.name}</Link>;
+}
+
+/** Footer: about and live status, link columns that fold on phones, socials and the legal line, then JANUS set edge to edge. */
 export default function Footer() {
   return (
     <footer className="relative w-full mt-auto border-t border-borderLine overflow-hidden">
-      <div className="max-w-5xl mx-auto px-6 pt-16 pb-8">
-        <div className="grid gap-12 md:grid-cols-[1.2fr_2fr]">
-          <div className="text-center md:text-left">
-            <p className="font-heading font-bold text-lg">Earn the funding rate without betting on price.</p>
-            <p className="mt-2 text-sm text-muted leading-relaxed max-w-sm mx-auto md:mx-0">A stablecoin vault that earns funding on Solana perp DEXes, hedged with spot on Solana DEXes and priced with CoinGecko data.</p>
-            <FooterStatus />
-            <div className="mt-6 flex justify-center md:justify-start gap-2">
-              {([["X", SITE.x], ["Discord", SITE.discord], ["GitHub", SITE.github]] as const).map(([n, href]) => (
-                <a key={n} href={href} target="_blank" rel="noreferrer" aria-label={`Janus on ${n}`} className="w-11 h-11 rounded-full border border-borderLine flex items-center justify-center text-muted hover:text-foreground hover:bg-white/5 transition-colors">
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden><path d={ICONS[n]} /></svg>
-                </a>
-              ))}
-            </div>
-          </div>
-          <nav aria-label="Footer" className="grid grid-cols-3 gap-6 text-center md:text-left">
-            {COLUMNS.map((c) => (
-              <div key={c.title}>
-                <h2 className="text-xs text-muted">{c.title}</h2>
-                <ul className="mt-3 space-y-1">
-                  {c.links.map((l) => (
-                    <li key={l.name}>
-                      {l.external
-                        ? <a href={l.href} target="_blank" rel="noreferrer" className="inline-flex items-center min-h-10 text-sm text-foreground/85 hover:text-foreground transition-colors">{l.name}</a>
-                        : <Link href={l.href} className="inline-flex items-center min-h-10 text-sm text-foreground/85 hover:text-foreground transition-colors">{l.name}</Link>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
+      <div className="mx-auto grid w-full max-w-6xl gap-10 px-5 pt-14 pb-10 sm:px-8 md:grid-cols-12 md:gap-12 md:pt-16 lg:px-10">
+        <div className="md:col-span-5">
+          <Link href="/" aria-label="Janus home" className="inline-flex min-h-11 items-center">
+            <Wordmark className="h-5 w-auto text-foreground" />
+          </Link>
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">A stablecoin vault that earns funding on Solana perp DEXes, hedged with spot on Solana DEXes and priced with CoinGecko data.</p>
+          <FooterStatus />
         </div>
+
+        <nav aria-label="Footer" className="hidden md:col-span-7 md:grid md:grid-cols-3 md:gap-8">
+          {COLUMNS.map((c) => (
+            <div key={c.title}>
+              <h2 className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{c.title}</h2>
+              <ul className="mt-4 space-y-1">
+                {c.links.map((l) => (
+                  <li key={l.name}><FooterAnchor link={l} className="inline-flex min-h-9 items-center text-sm text-foreground/80 transition-colors hover:text-foreground" /></li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* phones: each column folds away; tap a heading to open it */}
+        <nav aria-label="Footer" className="-mx-3 grid gap-1 md:hidden">
+          {COLUMNS.map((c) => (
+            <details key={c.title} className="group rounded-2xl open:bg-white/[0.03]">
+              <summary className="flex h-14 cursor-pointer list-none items-center justify-between px-3 [&::-webkit-details-marker]:hidden">
+                <span className="font-mono text-xs uppercase tracking-[0.14em] text-muted">{c.title}</span>
+                <Plus className="size-4 text-muted transition-transform duration-300 group-open:rotate-45 motion-reduce:transition-none" strokeWidth={1.75} aria-hidden />
+              </summary>
+              <ul className="px-3 pb-2">
+                {c.links.map((l) => (
+                  <li key={l.name}><FooterAnchor link={l} className="flex min-h-11 items-center text-[15px] text-foreground/80" /></li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </nav>
       </div>
 
-      <div className="max-w-6xl mx-auto px-6" aria-hidden>
-        <Wordmark className="w-full h-auto text-white/[0.06] select-none" />
-      </div>
-
-      <div className="border-t border-borderLine">
-        <div className="max-w-5xl mx-auto px-6 py-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-muted text-center md:text-left">
-          <span>© 2026 Janus · Solana devnet</span>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 border-t border-borderLine px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
+        <div className="flex flex-col gap-1 text-xs text-muted sm:flex-row sm:items-center sm:gap-5">
+          <span className="font-mono tabular-nums">© 2026 Janus · Solana devnet</span>
           <CoinGeckoCredit />
         </div>
+        <div className="-ml-3 flex items-center gap-1 sm:ml-0 sm:-mr-3">
+          {SOCIALS.map(([n, href]) => (
+            <a key={n} href={href} target="_blank" rel="noreferrer" aria-label={`Janus on ${n}`} className="flex size-11 items-center justify-center rounded-full text-muted transition-colors hover:bg-white/5 hover:text-foreground">
+              <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden><path d={ICONS[n]} /></svg>
+            </a>
+          ))}
+        </div>
       </div>
+
+      {/* JANUS, set edge to edge at any screen width */}
+      <svg aria-hidden viewBox="0 0 1000 205" preserveAspectRatio="xMidYMax meet" className="block w-full h-auto select-none pointer-events-none -mb-[1px]">
+        <text x="500" y="226" textAnchor="middle" textLength="992" lengthAdjust="spacingAndGlyphs" fill="rgb(91 80 245 / 0.16)" style={{ fontFamily: '"Sora Variable", sans-serif', fontWeight: 800, fontSize: 290, letterSpacing: "-0.04em" }}>JANUS</text>
+      </svg>
     </footer>
   );
 }

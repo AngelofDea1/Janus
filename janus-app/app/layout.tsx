@@ -43,7 +43,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className="dark antialiased" suppressHydrationWarning>
       <body
-        className="min-h-screen flex flex-col relative font-sans"
+        className="min-h-screen min-h-dvh flex flex-col relative font-sans"
         suppressHydrationWarning
       >
         <Providers>

@@ -1,5 +1,6 @@
 export type Block = { h: string } | { p: string } | { ul: string[] } | { ol: string[] } | { note: string } | { code: string }
-  | { img: string; alt: string; w: number; h2: number; caption?: string };
+  | { img: string; alt: string; w: number; h2: number; caption?: string }
+  | { table: string[][]; head: string[]; right?: number[] };
 export interface Doc { slug: string; title: string; blurb: string; read: string; blocks: Block[] }
 
 export const DOCS: Doc[] = [
