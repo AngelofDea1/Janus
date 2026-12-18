@@ -26,7 +26,7 @@ function FooterAnchor({ link, className }: { link: FooterLink; className: string
     : <Link href={link.href} className={className}>{link.name}</Link>;
 }
 
-/** Footer: about and live status, link columns that fold on phones, socials and the legal line, then JANUS set edge to edge. */
+/** Footer: about and live status, link columns that fold on phones, socials and the legal line. */
 export default function Footer() {
   return (
     <footer className="relative w-full mt-auto border-t border-borderLine overflow-hidden">
@@ -84,10 +84,6 @@ export default function Footer() {
         </div>
       </div>
 
-      {/* JANUS, set edge to edge at any screen width */}
-      <svg aria-hidden viewBox="0 0 1000 205" preserveAspectRatio="xMidYMax meet" className="block w-full h-auto select-none pointer-events-none -mb-[1px]">
-        <text x="500" y="226" textAnchor="middle" textLength="992" lengthAdjust="spacingAndGlyphs" fill="rgb(91 80 245 / 0.16)" style={{ fontFamily: '"Sora Variable", sans-serif', fontWeight: 800, fontSize: 290, letterSpacing: "-0.04em" }}>JANUS</text>
-      </svg>
     </footer>
   );
 }
