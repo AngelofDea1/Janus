@@ -67,6 +67,7 @@ export const POSTS: Post[] = [
       {
         "p": "The strategy Janus is designed around is to hold the underlying token while shorting a perp of roughly the same size. The spot position gains or loses value as the token moves, while the short perp moves in the opposite direction. Ideally, most of the directional exposure cancels out, leaving the funding payments as the main source of return."
       },
+      {"p": "Janus also prices a second shape: short the perp on the venue paying the most funding and go long the same perp on the venue paying the least. The costs there are taker fees on four fills and the spread on both legs. Both shapes are ranked on the same net figure, and the keeper takes the best one that passes every check."},
       {
         "p": "But it isn't a perfect hedge. The spot and perp prices can move apart, the short can be liquidated if it becomes under-collateralised, and funding can change direction while the position is open."
       },
@@ -145,7 +146,7 @@ export const POSTS: Post[] = [
         "h": "The data layer"
       },
       {
-        "p": "When I rebuilt Janus on Solana in December, I made one decision early: no centralised exchanges."
+        "p": "When I rebuilt Janus on Solana in December, I made one decision early: no centralised exchanges for execution."
       },
       {
         "p": "The new version would focus on perp exchanges operating on Solana, such as Pacifica and Phoenix, with spot liquidity coming from Solana DEXes. That meant both sides of the strategy could live on the same chain."
@@ -170,10 +171,11 @@ export const POSTS: Post[] = [
         "p": "If you're wiring up something similar, these are the calls behind that list:"
       },
       {
-        "code": "GET /derivatives                                     funding rate, open interest, spread, basis, volume\nGET /derivatives/exchanges/{id}?include_tickers=unexpired   one venue's live perps\nGET /onchain/networks/solana/tokens/{mint}/pools     candidate pools for the spot hedge\nGET /onchain/networks/solana/pools/multi/{ids}       up to 30 pools per request\nGET /onchain/networks/solana/pools/{pool}/ohlcv/hour hourly prices for a pool\nGET /coins/markets?symbols=...                       names, logos and prices, 50 at a time"
+        "code": "GET /derivatives/exchanges/list                          every derivatives venue CoinGecko tracks\nGET /derivatives/exchanges/{id}?include_tickers=unexpired one venue's live perps: funding, OI, spread, basis\nGET /coins/list?include_platform=true                    the Solana mint for each token\nGET /onchain/networks/solana/tokens/{mint}/pools         a token's pools, to find the deepest USDC or USDT pool\nGET /onchain/networks/solana/pools/multi/{addresses}     pool fees the first call left out, 30 pools per request\nGET /onchain/networks/solana/pools/{pool}/ohlcv/hour     hourly prices for a pool\nGET /onchain/networks/solana/dexes                       the Solana DEXes CoinGecko indexes\nGET /coins/markets?symbols=...                           names, logos and prices, 50 tokens per request"
       },
+      {"p": "From each venue's tickers, Janus reads four fields: `funding_rate`, `open_interest_usd`, `bid_ask_spread` and `index_basis_percentage`. It skips anything that isn't a perpetual, has expired or has no funding rate. When a pool's fee is missing from both pool calls, Janus assumes 0.25% rather than zero."},
       {
-        "p": "Batching mattered more than I expected. Pool details come through the multi-pool endpoint 30 at a time, token details 50 at a time, and both are cached for an hour, since liquidity and logos don't move minute to minute. On a free or low-tier plan, the difference between one request per pool and one per thirty is the difference between staying under the rate limit and not."
+        "p": "Batching and caching keep this inside the rate limit. Venue tickers are cached for 30 seconds, because funding moves. A token's pools are cached for 10 minutes. Pool fees, token details and the venue list change slowly, so they're cached for an hour or a day. Missing pool fees are fetched 30 pools at a time and token details 50 at a time. On a free or low-tier plan, the difference between one request per pool and one per thirty is the difference between staying under the rate limit and not."
       },
       {
         "p": "CoinGecko is the data provider, not the execution layer. It doesn't place trades or guarantee that a quoted price or liquidity level will still be available when the keeper acts."
@@ -306,7 +308,7 @@ export const POSTS: Post[] = [
         "p": "**The same token had different symbols across exchanges.** Market data isn't always consistent. One exchange might use a different symbol format from another for the same underlying asset. Without normalisation, matching perp markets to spot pools becomes unreliable."
       },
       {
-        "p": "**Some of the best rates had almost no depth.** On December 14, XRP on Phoenix showed an annualised funding rate of 113.9%, but the market had only $27,900 in open interest. That number looked attractive until I considered whether the market could support a meaningful position. It was one of the reasons I introduced the $100,000 open-interest threshold."
+        "p": "**Some of the best rates had almost no depth.** On December 18, KLAC on Phoenix showed an annualised funding rate of 131.4%, with only about $32,000 in open interest. A rate like that can't support a position of any real size, which is why every perp leg now needs at least $100,000 in open interest."
       },
       {
         "p": "**Unverified venues sometimes showed better rates.** There were cases where unsupported or unverified venues displayed more attractive rates than the markets Janus trusted. Instead of letting those figures influence execution, Janus now prices the best route it trusts and displays the other opportunities separately."
@@ -363,6 +365,7 @@ export const POSTS: Post[] = [
       {
         "p": "As of December 17, the program rejects any harvest that exceeds a 50% annualised rate against the vault's onchain assets over the time since the previous harvest, counting at most seven days."
       },
+      {"p": "The 50% doesn't come from a risk model. It's a ceiling set far above anything the strategy should earn, about twice the 25% estimate the vault was set up with, so it only catches a keeper that's broken or lying. On December 17, real harvests came to about a quarter of it."},
       {
         "p": "An empty vault cannot receive a harvest, and every successful harvest resets the clock. That prevents the keeper from stacking multiple periods together to claim an excessive payment."
       },
