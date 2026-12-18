@@ -215,7 +215,7 @@ export const POSTS: Post[] = [
           ],
           [
             "Pacifica testnet",
-            "Perp positions, placed using a trade-only key"
+            "Perp positions, placed with an API agent key"
           ],
           [
             "Next.js on Vercel",
@@ -408,7 +408,7 @@ export const POSTS: Post[] = [
           ],
           [
             "Harvests recorded onchain",
-            "788"
+            "800+"
           ],
           [
             "jUSDC value",
