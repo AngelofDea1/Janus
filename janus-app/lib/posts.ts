@@ -4,10 +4,10 @@ export interface Post { slug: string; title: string; date: string; excerpt: stri
 export const POSTS: Post[] = [
   {
     "slug": "what-it-takes-to-price-a-funding-trade-on-solana",
-    "title": "What it takes to price a funding trade on Solana",
+    "title": "Pricing a funding trade",
     "date": "December 18, 2026",
     "excerpt": "A screener shows you 8.76%. A cost model shows you the ten days it takes to earn it back. How Janus prices a funding trade.",
-    "cover": "/blog/funding-trade/break-even.jpg",
+    "cover": "/blog/funding-trade/cover-hourglass.jpg",
     "blocks": [
       {
         "p": "By Biafgi ([@heisastax](https://x.com/heisastax)), founder of Janus."
@@ -136,11 +136,10 @@ export const POSTS: Post[] = [
         "p": "A screener can show you the 8.76%. It takes a proper cost model to show you the ten days."
       },
       {
-        "img": "/blog/funding-trade/break-even.jpg",
+        "img": "/blog/funding-trade/break-even-chart.jpg",
         "alt": "A $10,000 position earning $0.10 an hour against $23 of costs, breaking even at about day 9.6",
         "w": 1800,
-        "h2": 1012,
-        "caption": "$23 of costs at $0.10 an hour: about 230 hours before the trade earns anything."
+        "h2": 1125
       },
       {
         "h": "The data layer"
@@ -183,11 +182,10 @@ export const POSTS: Post[] = [
         "p": "That gives the keeper a much larger set of potential trades to evaluate."
       },
       {
-        "img": "/blog/funding-trade/market-monitor.jpg",
+        "img": "/blog/funding-trade/market-monitor-live.jpg",
         "alt": "The Janus market monitor listing Solana perp markets with funding, open interest and net return after costs",
         "w": 1800,
-        "h2": 1584,
-        "caption": "The market monitor on janushq.xyz, priced from CoinGecko data."
+        "h2": 1125
       },
       {
         "p": "The rest of the stack is relatively straightforward:"
@@ -278,11 +276,10 @@ export const POSTS: Post[] = [
         "p": "The goal isn't to find the highest funding rate on the screen. It's to find a rate that remains attractive after the system accounts for the cost and practical constraints of taking the position."
       },
       {
-        "img": "/blog/funding-trade/position-calculator.jpg",
+        "img": "/blog/funding-trade/position-calculator-framed.jpg",
         "alt": "The Janus position calculator showing gross funding, every cost and the net return for a pair",
         "w": 1800,
-        "h2": 891,
-        "caption": "The position calculator: every fee and spread, before anything trades."
+        "h2": 1125
       },
       {
         "h": "What broke"
@@ -330,11 +327,10 @@ export const POSTS: Post[] = [
         "p": "That means the application doesn't need to maintain a separate copy of financial state that could drift away from what's actually onchain. Anyone can inspect the underlying accounts and events to check the numbers."
       },
       {
-        "img": "/blog/funding-trade/ledger.jpg",
+        "img": "/blog/funding-trade/ledger-framed.jpg",
         "alt": "The Janus ledger listing deposits, withdrawals and harvests read from program events on Solana devnet",
         "w": 1800,
-        "h2": 1375,
-        "caption": "The ledger, read straight from program events."
+        "h2": 1125
       },
       {
         "p": "There was still one important trust problem."
@@ -468,7 +464,7 @@ export const POSTS: Post[] = [
   },
   {
     slug: "a-one-hour-rate-is-not-an-eight-hour-rate",
-    title: "A 1-hour rate is not an 8-hour rate",
+    title: "Hourly vs 8-hour funding",
     date: "December 2026",
     excerpt: "The most common mistake in funding arbitrage dashboards, and how Janus avoids it.",
     cover: "/blog/one-hour-rate-sundial.jpg",
@@ -485,7 +481,7 @@ export const POSTS: Post[] = [
   },
   {
     slug: "how-to-partake-in-janus-testnet",
-    title: "How to try Janus on Solana devnet",
+    title: "Try Janus on Solana devnet",
     date: "December 2026",
     excerpt: "From an empty wallet to a claimed withdrawal in about five minutes.",
     cover: "/blog/solana-devnet-janus.jpg",
@@ -506,10 +502,10 @@ export const POSTS: Post[] = [
   },
   {
     slug: "where-janus-started-arc-testnet",
-    title: "Where Janus started: the Arc testnet",
+    title: "Where Janus started",
     date: "June 2026",
     excerpt: "Janus first went live on Circle's Arc testnet. Here is what that version looked like and why we moved to Solana.",
-    cover: "/blog/arc/step3-deposit.jpg",
+    cover: "/blog/arc/cover-framed.jpg",
     blocks: [
       { note: "This post is kept for the record. The Arc version of Janus is retired. Janus now runs on Solana devnet." },
       { p: "Janus went live for the first time in June 2026 on Arc, Circle's testnet for stablecoin finance. The vaults were ERC-4626 contracts that took testnet USDC and EURC and issued jUSDC and jEURC. Anyone with MetaMask or Rabby could add the network, claim test stablecoins from Circle's faucet and deposit." },
