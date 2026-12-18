@@ -408,7 +408,7 @@ export const POSTS: Post[] = [
           ],
           [
             "Harvests recorded onchain",
-            "800+"
+            "788"
           ],
           [
             "jUSDC value",
@@ -419,36 +419,16 @@ export const POSTS: Post[] = [
       {
         "p": "These numbers show that the data pipeline, vault and transaction flow are working together. But they need some context."
       },
-      {
-        "p": "The market data is real, and the transactions are recorded onchain. The perp leg is a real position on Pacifica testnet, funded separately from the vault deposits."
-      },
-      {
-        "p": "The spot leg is currently simulated because the devnet pools don't have the liquidity needed to execute the hedge. As a result, the keeper estimates what the strategy would have earned and pays that estimate in test tokens."
-      },
-      {
-        "p": "So while the system has processed hundreds of harvests, those harvests should not be mistaken for realised trading profits."
-      },
-      {
-        "p": "The current version demonstrates that the components can work together. It doesn't demonstrate that Janus can consistently make money."
-      },
-      {
-        "p": "Before putting real capital behind the strategy, there are several things I still need to complete:"
-      },
-      {
-        "ul": [
-          "Both the spot and perp legs must execute live.",
-          "Yield calculations must use actual fills and funding payments rather than estimates.",
-          "Positions need continuous monitoring, including protection against liquidation and unexpected changes in funding.",
-          "The vault needs a cash buffer to support withdrawals.",
-          "The program and overall system need an independent audit."
-        ]
-      },
-      {
-        "p": "The first live test should be one route: SOL spot against a SOL perp, using a small amount of real capital."
-      },
-      {
-        "p": "I'd rather prove that one trade works from entry to exit than expand the strategy before the execution model is ready."
-      },
+      {"p": "The market data is real and comes from live mainnet venues, and every deposit, withdrawal and harvest is a real devnet transaction. One leg of each trade is real too: when the keeper's pick has a Pacifica leg, the keeper holds it as a position on Pacifica testnet, funded separately from the vault."},
+      {"p": "The other leg is paper-traded, whether it's spot (Solana devnet pools have no liquidity) or a perp on a second venue. The keeper estimates what the pair would have earned on 80% of the vault's assets and pays that estimate in test tokens."},
+      {"p": "So while the system has processed hundreds of harvests, those harvests should not be mistaken for realised trading profits."},
+      {"p": "The current version demonstrates that the components can work together. It doesn't demonstrate that Janus can consistently make money."},
+      {"h": "What mainnet needs"},
+      {"p": "Janus can't move to mainnet by changing an RPC URL. The pricing already runs on live mainnet data, but the vault and keeper were built for a test network. These are the gaps, from the program up:"},
+      {"ul": ["**Capital has to reach the trade.** Today deposits stay in the vault's token account, and the keeper pays each harvest in from its own wallet. On mainnet the program needs an instruction that sends at most 80% of assets to approved trading accounts and keeps the rest for withdrawals.", "**Losses have to be recorded.** `harvest_yield` rejects any amount that isn't above zero, so the share price can only rise. Funding turns negative and trades lose money, so the program needs a bounded way to report a loss.", "**Harvests have to use realised PnL.** Actual fills, fees and funding payments from each venue's account history replace the estimate the keeper uses now.", "**Both legs have to execute.** Janus has an execution client for Pacifica only. The second leg needs one too: a Jupiter swap for spot, or an order on the other perp venue.", "**Positions need watching.** The keeper closes a leg when its pick changes, but it doesn't yet monitor margin or liquidation risk on the venue.", "**Withdrawals have to match unwind time.** The two-minute delay is a devnet setting. On mainnet it has to be long enough to close part of a hedge.", "**Devnet shortcuts have to go, and the program needs an audit.** The faucet and test-token instructions exist only for devnet."]},
+      {"p": "One limit stays even after all of that. Once money sits on an exchange account, the program can't see it. Onchain limits can bound what the keeper reports, but they can't verify it, so depositors would be trusting the keeper and the venue for that part of the cycle."},
+      {"p": "The first mainnet test should be one route, run with my own capital before any deposits: SOL bought through Jupiter against a short SOL perp on Pacifica, with every fill, fee and funding payment compared with what Janus predicted."},
+      {"p": "I'd rather prove that one trade works from entry to exit than expand the strategy before the execution model is ready."},
       {
         "h": "If you're building something similar"
       },
