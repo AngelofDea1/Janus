@@ -471,7 +471,7 @@ export const POSTS: Post[] = [
     title: "A 1-hour rate is not an 8-hour rate",
     date: "December 2026",
     excerpt: "The most common mistake in funding arbitrage dashboards, and how Janus avoids it.",
-    cover: "/blog/one-hour-rate.jpg",
+    cover: "/blog/one-hour-rate-sundial.jpg",
     blocks: [
       { p: "Open most funding-rate screeners and you will see venues that settle every hour listed next to venues that settle every eight hours, as if the numbers meant the same thing. They do not. A rate of 0.01% means 0.01% per settlement, so an hourly venue pays it eight times as often. Pacifica and Phoenix, the Solana perp DEXes Janus trades, both settle hourly." },
       { h: "Why it matters" },
@@ -488,7 +488,7 @@ export const POSTS: Post[] = [
     title: "How to try Janus on Solana devnet",
     date: "December 2026",
     excerpt: "From an empty wallet to a claimed withdrawal in about five minutes.",
-    cover: "/blog/solana-devnet.jpg",
+    cover: "/blog/solana-devnet-janus.jpg",
     blocks: [
       { p: "Janus is live on Solana devnet. Every step below is a real transaction on devnet with free test tokens. Nothing here uses real money." },
       { h: "Step 1: Set up your wallet" },

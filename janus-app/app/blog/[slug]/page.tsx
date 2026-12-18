@@ -22,7 +22,7 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
     <PageShell>
       <Link href="/blog" className="inline-flex items-center gap-2 h-10 text-sm text-muted hover:text-foreground transition-colors"><ArrowLeft className="w-4 h-4" /> Blog</Link>
       <div className="mt-4 text-xs text-muted">{post.date}</div>
-      <h1 className="mt-2 font-heading font-extrabold text-4xl sm:text-5xl tracking-tight text-balance">{post.title}</h1>
+      <h1 className="mt-2 font-heading font-extrabold text-[28px] sm:text-3xl tracking-tight leading-tight">{post.title.replace(/-/g, "\u2011")}</h1>
       {post.cover && !post.blocks.some((b) => "img" in b && b.img === post.cover) && (
         <div className="mt-8 overflow-hidden rounded-3xl border border-borderLine">
           <Image src={post.cover} alt="" width={1600} height={700} priority sizes="(min-width: 768px) 720px, 100vw" className="w-full h-auto" />
