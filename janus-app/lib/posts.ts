@@ -167,6 +167,15 @@ export const POSTS: Post[] = [
         ]
       },
       {
+        "p": "If you're wiring up something similar, these are the calls behind that list:"
+      },
+      {
+        "code": "GET /derivatives                                     funding rate, open interest, spread, basis, volume\nGET /derivatives/exchanges/{id}?include_tickers=unexpired   one venue's live perps\nGET /onchain/networks/solana/tokens/{mint}/pools     candidate pools for the spot hedge\nGET /onchain/networks/solana/pools/multi/{ids}       up to 30 pools per request\nGET /onchain/networks/solana/pools/{pool}/ohlcv/hour hourly prices for a pool\nGET /coins/markets?symbols=...                       names, logos and prices, 50 at a time"
+      },
+      {
+        "p": "Batching mattered more than I expected. Pool details come through the multi-pool endpoint 30 at a time, token details 50 at a time, and both are cached for an hour, since liquidity and logos don't move minute to minute. On a free or low-tier plan, the difference between one request per pool and one per thirty is the difference between staying under the rate limit and not."
+      },
+      {
         "p": "CoinGecko is the data provider, not the execution layer. It doesn't place trades or guarantee that a quoted price or liquidity level will still be available when the keeper acts."
       },
       {
