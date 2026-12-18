@@ -7,7 +7,7 @@ export const POSTS: Post[] = [
     "title": "Pricing a funding trade",
     "date": "December 18, 2026",
     "excerpt": "A screener shows you 8.76%. A cost model shows you the ten days it takes to earn it back. How Janus prices a funding trade.",
-    "cover": "/blog/funding-trade/cover-hourglass.jpg",
+    "cover": "/blog/funding-trade/cover-hourglass-v3.jpg",
     "blocks": [
       {
         "p": "By Biafgi ([@heisastax](https://x.com/heisastax)), founder of Janus."
@@ -306,16 +306,13 @@ export const POSTS: Post[] = [
         "p": "**New deposits could receive credit for time before they arrived.** I found a problem with how earnings were calculated when a vault was emptied and later refilled. The next harvest could include time from before the new deposit existed, effectively crediting the new funds for a period when they weren't in the vault. Earnings now restart when a deposit is made into an empty vault. I also added a test to cover that case."
       },
       {
-        "p": "**RPC limits made historical reconstruction expensive.** Janus reads transaction history from onchain events, but rebuilding that history can involve a lot of RPC requests. Reading each transaction only once, reducing unnecessary polling and adding a fallback endpoint helped make the process more reliable."
-      },
-      {
         "p": "**Devnet changed its program formats.** Program upgrades started failing because the deployment process no longer matched the newer format. I had to rebuild for the updated format and write an upload script that sends the program in chunks and retries anything that doesn't arrive successfully."
       },
       {
         "p": "None of these fixes makes for an exciting feature announcement, but they matter. A strategy is only as reliable as the assumptions and infrastructure underneath it."
       },
       {
-        "h": "No database, and a program that checks the keeper"
+        "h": "Reading everything from the chain"
       },
       {
         "p": "Janus doesn't use a traditional database."
@@ -326,12 +323,19 @@ export const POSTS: Post[] = [
       {
         "p": "That means the application doesn't need to maintain a separate copy of financial state that could drift away from what's actually onchain. Anyone can inspect the underlying accounts and events to check the numbers."
       },
+      {"p": "Here's where each number on the site comes from:"},
+      {"ul": ["**Vault totals.** Total assets, pending withdrawals, harvest count and the time of the last harvest live in the vault account. The app decodes it with the program's IDL. Share supply comes from the receipt token's mint, so the share price is simply total assets divided by supply.", "**Pending withdrawals.** Each withdrawal request is its own program account. To find one wallet's requests, the app asks for the program's accounts filtered by the vault and user fields at their fixed byte offsets, so it's one call instead of a scan.", "**Balances.** A wallet's USDC, USDT and receipt token balances are read from its token accounts.", "**History.** Every deposit, withdrawal request, claim and harvest emits an Anchor event. The ledger lists the program's recent transaction signatures, fetches each transaction and decodes the events from its logs.", "**A wallet's own history.** This is read from the signatures on that wallet's receipt token account, so the cost basis stays correct however old the deposit is."]},
+      {"code": "// simplified from the ledger\nconst sigs = await conn.getSignaturesForAddress(PROGRAM_ID, { until: newestSeen });\nconst tx = await conn.getTransaction(sig, { maxSupportedTransactionVersion: 0 });\nconst events = new EventParser(PROGRAM_ID, new BorshCoder(IDL)).parseLogs(tx.meta.logMessages);"},
+      {"p": "The first version of the ledger re-read the last few hundred transactions on every refresh. On a paid RPC plan, that used up the plan's credits in under a day."},
+      {"p": "The fix came from one property of the chain: a confirmed transaction never changes. Each transaction is now read once and kept in memory. A refresh asks only for signatures newer than the newest one already read, so it costs one call plus one per new transaction. If the RPC throttles part of a batch, the whole batch is retried rather than saved with a gap. When the main RPC rate-limits, server reads fall back to the public devnet endpoint."},
+      {"p": "The trade-off is reach. The ledger keeps the most recent 300 program transactions, and rebuilding older history costs more RPC calls. An indexer would remove that limit. For a vault on devnet, reading the chain directly keeps one source of truth that anyone can check."},
       {
         "img": "/blog/funding-trade/ledger-framed.jpg",
         "alt": "The Janus ledger listing deposits, withdrawals and harvests read from program events on Solana devnet",
         "w": 1800,
         "h2": 1125
       },
+      {"h": "A program that checks the keeper"},
       {
         "p": "There was still one important trust problem."
       },
@@ -458,7 +462,7 @@ export const POSTS: Post[] = [
         "p": "One trade that provably made money will be worth more than any APR I could put on a landing page."
       },
       {
-        "note": "Market data provided by CoinGecko. Janus is currently on devnet, has not been audited and is not financial advice. Sources: [Drift incident](https://www.theblock.co/post/396361) · [Jupiter Perps fees](https://docs.jup.ag/user-docs/trade/perps/fees) · [Pacifica funding rates](https://pacifica.gitbook.io/docs/trading-on-pacifica/funding-rates)"
+        "note": "[Janus](https://janushq.xyz) · [Docs](https://janushq.xyz/docs) · [GitHub](https://github.com/AngelofDea1/Janus) · [@janusprotocol_](https://x.com/janusprotocol_). Market data provided by CoinGecko. Janus is currently on devnet, has not been audited and is not financial advice. Sources: [Drift incident](https://www.theblock.co/post/396361) · [Jupiter Perps fees](https://docs.jup.ag/user-docs/trade/perps/fees) · [Pacifica funding rates](https://pacifica.gitbook.io/docs/trading-on-pacifica/funding-rates)"
       }
     ]
   },
@@ -467,7 +471,7 @@ export const POSTS: Post[] = [
     title: "Hourly vs 8-hour funding",
     date: "December 2026",
     excerpt: "The most common mistake in funding arbitrage dashboards, and how Janus avoids it.",
-    cover: "/blog/one-hour-rate-sundial.jpg",
+    cover: "/blog/one-hour-rate-cover-v3.jpg",
     blocks: [
       { p: "Open most funding-rate screeners and you will see venues that settle every hour listed next to venues that settle every eight hours, as if the numbers meant the same thing. They do not. A rate of 0.01% means 0.01% per settlement, so an hourly venue pays it eight times as often. Pacifica and Phoenix, the Solana perp DEXes Janus trades, both settle hourly." },
       { h: "Why it matters" },
@@ -484,7 +488,7 @@ export const POSTS: Post[] = [
     title: "Try Janus on Solana devnet",
     date: "December 2026",
     excerpt: "From an empty wallet to a claimed withdrawal in about five minutes.",
-    cover: "/blog/solana-devnet-janus.jpg",
+    cover: "/blog/solana-devnet-cover-v3.jpg",
     blocks: [
       { p: "Janus is live on Solana devnet. Every step below is a real transaction on devnet with free test tokens. Nothing here uses real money." },
       { h: "Step 1: Set up your wallet" },
