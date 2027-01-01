@@ -72,7 +72,7 @@ export default function Footer() {
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 border-t border-borderLine px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
         <div className="flex flex-col gap-1 text-xs text-muted sm:flex-row sm:items-center sm:gap-5">
-          <span className="font-mono tabular-nums">© 2026 Janus · Solana devnet</span>
+          <span className="font-mono tabular-nums">© 2027 Janus · Solana devnet</span>
           <CoinGeckoCredit />
         </div>
         <div className="-ml-3 flex items-center gap-1 sm:ml-0 sm:-mr-3">
